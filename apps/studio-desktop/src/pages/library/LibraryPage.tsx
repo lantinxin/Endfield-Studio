@@ -43,6 +43,13 @@ const CARD_BODY_HEIGHT = 118;
 const GRID_ROW_PADDING = 14;
 const LIST_ROW_HEIGHT = 58;
 
+// The same folder name can exist in both mods/ and mod_library/, so item.id
+// (folder_name) is not unique across the unified list. Include the location
+// and path so React never sees duplicated keys after a filter switch.
+function modRowKey(item: LibraryItem): string {
+  return [item.ecosystem, item.id, item.inActiveDir ? 'mods' : 'library', item.path].join('|');
+}
+
 export function LibraryPage({
   ecosystem = 'eff',
 }: {
@@ -123,14 +130,29 @@ export function LibraryPage({
 
   useEffect(() => {
     gridVirtualizer.measure();
-  }, [rowHeight, columns, gridVirtualizer]);
+  }, [rowHeight, columns, gridVirtualizer, ctl.filtered]);
 
   const listVirtualizer = useVirtualizer({
     count: ctl.filtered.length,
     getScrollElement: () => listScrollRef.current,
     estimateSize: () => LIST_ROW_HEIGHT,
     overscan: 10,
+    getItemKey: (index) => {
+      const item = ctl.filtered[index];
+      return item ? modRowKey(item) : index;
+    },
   });
+
+  // A filter switch can leave the virtualizer's cached measurement prefix
+  // pointing at rows from the previous (much shorter) result set, which makes
+  // several rows render at the same offset in list view. Re-measure and reset
+  // the scroll anchor whenever the filtered result changes.
+  useEffect(() => {
+    listVirtualizer.measure();
+    if (listScrollRef.current) {
+      listScrollRef.current.scrollTop = 0;
+    }
+  }, [ctl.filtered, listVirtualizer]);
 
   const pageTitle =
     ecosystem === 'efmi'
@@ -242,7 +264,7 @@ export function LibraryPage({
                     onClick={() => setGroupsDialog({ open: true, target: null })}
                     title={t('library.manageGroups', '管理分组')}
                   >
-                    <span>{t('library.customGroups', '自定义分组')}</span>
+                    <span>{t('library.manageGroups', '管理分组')}</span>
                     {ctl.groups.length > 0 ? (
                       <span className="lib-head-badge">{ctl.groups.length}</span>
                     ) : null}
@@ -448,7 +470,7 @@ export function LibraryPage({
                     >
                       {rowEntries.map((item) => (
                         <LibraryGridCard
-                          key={item.id}
+                          key={modRowKey(item)}
                           item={item}
                           charLabel={ctl.displayCharOf(item)}
                           coverHeight={coverHeight}
@@ -536,7 +558,7 @@ export function LibraryPage({
                     const item = ctl.filtered[vRow.index];
                     return (
                       <LibraryListRow
-                        key={item.id}
+                        key={modRowKey(item)}
                         item={item}
                         charLabel={ctl.displayCharOf(item)}
                         rowIndex={vRow.index}

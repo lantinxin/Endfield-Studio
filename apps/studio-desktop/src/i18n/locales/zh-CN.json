@@ -436,6 +436,7 @@
     "groupInclude": "包含此模组",
     "groupMemberCount": "{{count}} 个模组",
     "customGroups": "自定义分组",
+    "newGroup": "新建分组",
     "manageGroups": "管理分组",
     "generateCover": "生成封面",
     "multiSelect": "多选",

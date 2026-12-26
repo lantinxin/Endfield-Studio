@@ -731,64 +731,12 @@ export function LibraryCharRail({
         ))}
       </div>
 
-      {showGroups ? (
-        <div className="lib-group-rail">
-          <div className="lib-group-rail-head">
-            <span>{t('library.customGroups', '自定义分组')}</span>
-            {onManageGroups ? (
-              <button
-                type="button"
-                className="lib-group-manage"
-                title={t('library.manageGroups', '管理分组')}
-                aria-label={t('library.manageGroups', '管理分组')}
-                onClick={onManageGroups}
-              >
-                ＋
-              </button>
-            ) : null}
-          </div>
-          {(groups ?? []).length === 0 ? (
-            <button type="button" className="lib-char-item" onClick={onManageGroups}>
-              <span className="lib-char-item-main">
-                <span className="lib-char-item-name" style={{ color: 'var(--studio-text-muted)' }}>
-                  {t('library.groupsEmpty', '还没有自定义分组')}
-                </span>
-              </span>
-            </button>
-          ) : (
-            (groups ?? []).map((group) => (
-              <button
-                key={group.id}
-                type="button"
-                className="lib-char-item"
-                title={group.name}
-                aria-pressed={groupFilter === group.id}
-                onClick={() => onSelectGroup?.(group.id)}
-              >
-                <span className="lib-char-item-main">
-                  <span
-                    className="lib-group-dot"
-                    style={{ background: group.color || 'var(--studio-accent)' }}
-                    aria-hidden="true"
-                  />
-                  <span className="lib-char-item-name">{group.name}</span>
-                </span>
-                <span className="lib-char-item-right">
-                  {group.hasActive ? <span className="lib-char-dot" aria-hidden="true" /> : null}
-                  <span className="lib-char-count">{group.count}</span>
-                </span>
-              </button>
-            ))
-          )}
-        </div>
-      ) : null}
-
       {mode === 'avatar' ? (
         <div className="studio-op-grid" style={{ flex: 1, minHeight: 0 }}>
           <button
             type="button"
             className={
-              charFilter === ''
+              charFilter === '' && groupFilter === ''
                 ? 'studio-op-tile studio-op-tile-all studio-op-tile-selected'
                 : 'studio-op-tile studio-op-tile-all'
             }
@@ -797,6 +745,53 @@ export function LibraryCharRail({
             <strong style={{ fontSize: 12.5 }}>{t('library.filterAll', '全部')}</strong>
             <span style={{ fontSize: 11, color: 'var(--studio-text-muted)' }}>{totalCount}</span>
           </button>
+          {showGroups && scope !== 'weapons'
+            ? (groups ?? []).map((group) => (
+                <button
+                  key={`group-${group.id}`}
+                  type="button"
+                  className={
+                    groupFilter === group.id
+                      ? 'studio-op-tile studio-op-tile-group studio-op-tile-selected'
+                      : 'studio-op-tile studio-op-tile-group'
+                  }
+                  title={group.name}
+                  onClick={() => onSelectGroup?.(group.id)}
+                >
+                  <div className="studio-op-tile-media">
+                    <div
+                      className="studio-op-tile-mono"
+                      style={{
+                        background: `linear-gradient(145deg, ${group.color || colorForLabel('group:' + group.name)} 0%, color-mix(in srgb, ${group.color || colorForLabel('group:' + group.name)} 42%, #0d1016) 100%)`,
+                      }}
+                    >
+                      {group.name.slice(0, 1)}
+                    </div>
+                    {group.hasActive ? <span className="studio-op-tile-dot" aria-hidden="true" /> : null}
+                    {group.count > 0 ? (
+                      <span className="studio-op-tile-cnt">{group.count}</span>
+                    ) : null}
+                  </div>
+                  <span className="studio-op-tile-name">
+                    <span className="studio-op-tile-name-text">{group.name}</span>
+                  </span>
+                </button>
+              ))
+            : null}
+          {showGroups && scope !== 'weapons' && onManageGroups ? (
+            <button
+              type="button"
+              className="studio-op-tile studio-op-tile-add"
+              title={t('library.newGroup', '新建分组')}
+              aria-label={t('library.newGroup', '新建分组')}
+              onClick={onManageGroups}
+            >
+              <span className="studio-op-tile-add-plus">＋</span>
+              <span className="studio-op-tile-name">
+                <span className="studio-op-tile-name-text">{t('library.newGroup', '新建分组')}</span>
+              </span>
+            </button>
+          ) : null}
           {visibleTiles.map((tile, idx) => (
             <OperatorAvatarTile
               key={tile.label}
@@ -812,7 +807,7 @@ export function LibraryCharRail({
           <button
             type="button"
             className="lib-char-item"
-            aria-pressed={charFilter === ''}
+            aria-pressed={charFilter === '' && groupFilter === ''}
             onClick={() => onSelectChar('')}
           >
             <span className="lib-char-item-main">
@@ -820,6 +815,38 @@ export function LibraryCharRail({
             </span>
             <span className="lib-char-count">{totalCount}</span>
           </button>
+          {showGroups
+            ? (groups ?? []).map((group) => (
+                <button
+                  key={`group-${group.id}`}
+                  type="button"
+                  className="lib-char-item"
+                  title={group.name}
+                  aria-pressed={groupFilter === group.id}
+                  onClick={() => onSelectGroup?.(group.id)}
+                >
+                  <span className="lib-char-item-main">
+                    <span
+                      className="lib-group-dot"
+                      style={{ background: group.color || 'var(--studio-accent)' }}
+                      aria-hidden="true"
+                    />
+                    <span className="lib-char-item-name">{group.name}</span>
+                  </span>
+                  <span className="lib-char-item-right">
+                    {group.hasActive ? <span className="lib-char-dot" aria-hidden="true" /> : null}
+                    <span className="lib-char-count">{group.count}</span>
+                  </span>
+                </button>
+              ))
+            : null}
+          {showGroups && onManageGroups ? (
+            <button type="button" className="lib-char-item" onClick={onManageGroups}>
+              <span className="lib-char-item-main">
+                <span className="lib-char-item-name">{t('library.newGroup', '新建分组')} ＋</span>
+              </span>
+            </button>
+          ) : null}
           {visibleTiles.map((tile) => (
             <button
               key={tile.label}

@@ -436,6 +436,7 @@
     "groupInclude": "Include this mod",
     "groupMemberCount": "{{count}} mod(s)",
     "customGroups": "Custom groups",
+    "newGroup": "New group",
     "manageGroups": "Manage groups",
     "generateCover": "Generate cover",
     "multiSelect": "Multi-select",
