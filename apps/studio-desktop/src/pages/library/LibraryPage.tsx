@@ -26,7 +26,7 @@ import { BemModOptionsDialog } from './BemModOptionsDialog';
 import { EffHeaderActions, EffImportCard } from './EffModActions';
 import { KeybindEditor } from './KeybindEditor';
 import './library.css';
-import { LibraryCoverBatchDialog, LibraryDeleteDialog, LibraryGroupsDialog, LibraryIgnoreDialog, LibraryLightboxDialog, LibraryRenameDialog, LibraryTrashDialog } from './LibraryDialogs';
+import { LibraryCoverBatchDialog, LibraryDeleteDialog, LibraryGroupsDialog, LibraryIgnoreDialog, LibraryLightboxDialog, LibraryNewGroupDialog, LibraryRenameDialog, LibraryTrashDialog } from './LibraryDialogs';
 import { ModInfoDialog } from './ModInfoDialog';
 import { LibraryGridCard } from './LibraryGridCard';
 import { LibraryListRow } from './LibraryListRow';
@@ -68,6 +68,7 @@ export function LibraryPage({
     open: false,
     target: null,
   });
+  const [newGroupOpen, setNewGroupOpen] = useState(false);
   const selectedCount = useMemo(
     () => ctl.entries.filter((e) => ctl.checkedIds[e.id]).length,
     [ctl.entries, ctl.checkedIds],
@@ -411,6 +412,7 @@ export function LibraryPage({
             groupFilter={ctl.groupFilter}
             onSelectGroup={ctl.selectGroup}
             onManageGroups={() => setGroupsDialog({ open: true, target: null })}
+            onNewGroup={() => setNewGroupOpen(true)}
             showGroups={ecosystem === 'eff'}
           />
         ) : null}
@@ -651,10 +653,27 @@ export function LibraryPage({
       <LibraryGroupsDialog
         open={groupsDialog.open}
         groups={ctl.groups}
+        mods={ctl.entries}
         target={groupsDialog.target}
         targetKey={groupsDialog.target ? modLogicalKey(groupsDialog.target) : undefined}
         onClose={() => setGroupsDialog({ open: false, target: null })}
         onSave={ctl.handleSaveGroups}
+      />
+
+      <LibraryNewGroupDialog
+        open={newGroupOpen}
+        onClose={() => setNewGroupOpen(false)}
+        onCreate={async (name) => {
+          await ctl.handleSaveGroups([
+            ...ctl.groups,
+            {
+              id: `g-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+              name,
+              order: ctl.groups.length,
+              members: [],
+            },
+          ]);
+        }}
       />
 
       <LibraryLightboxDialog

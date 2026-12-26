@@ -17,6 +17,7 @@ import {
 } from '@fluentui/react-components';
 import type { EcosystemId } from '../../ecosystems/types';
 import type { LibraryGroup, LibraryTrashItem } from '../../rpc/schema';
+import { modLogicalKey } from './libraryModInfo';
 import type { LibraryItem } from './libraryTypes';
 
 export interface LibraryDeleteDialogProps {
@@ -422,9 +423,90 @@ export function LibraryRenameDialog({
   );
 }
 
+export interface LibraryNewGroupDialogProps {
+  open: boolean;
+  onClose: () => void;
+  onCreate: (name: string) => Promise<void>;
+}
+
+export function LibraryNewGroupDialog({ open, onClose, onCreate }: LibraryNewGroupDialogProps) {
+  const { t } = useTranslation();
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    if (open) {
+      setName('');
+      setError('');
+    }
+  }, [open]);
+  const submit = async () => {
+    const clean = name.trim();
+    if (!clean) {
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      await onCreate(clean);
+      onClose();
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(_ev, d) => {
+        if (!d.open && !busy) {
+          onClose();
+        }
+      }}
+    >
+      <DialogSurface style={{ maxWidth: 420 }}>
+        <DialogBody>
+          <DialogTitle>{t('library.newGroup', '新建分组')}</DialogTitle>
+          <DialogContent style={{ display: 'grid', gap: 10 }}>
+            <div style={{ fontSize: 12.5, color: 'var(--studio-text-muted)' }}>
+              {t('library.newGroupHint', '请输入新分组名称')}
+            </div>
+            <Input
+              autoFocus
+              value={name}
+              disabled={busy}
+              placeholder={t('library.newGroupPlaceholder', '请输入新分组名称')}
+              onChange={(_, d) => setName(d.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  void submit();
+                }
+              }}
+            />
+            {error ? (
+              <div style={{ color: 'var(--colorPaletteRedForeground1)', fontSize: 12 }}>{error}</div>
+            ) : null}
+          </DialogContent>
+          <DialogActions>
+            <Button disabled={busy} onClick={onClose}>
+              {t('common.cancel', '取消')}
+            </Button>
+            <Button appearance="primary" disabled={busy || !name.trim()} onClick={() => void submit()}>
+              {busy ? <Spinner size="extra-tiny" /> : t('library.newGroupCreate', '创建')}
+            </Button>
+          </DialogActions>
+        </DialogBody>
+      </DialogSurface>
+    </Dialog>
+  );
+}
+
 export interface LibraryGroupsDialogProps {
   open: boolean;
   groups: LibraryGroup[];
+  mods?: LibraryItem[];
   target?: LibraryItem | null;
   targetKey?: string;
   onClose: () => void;
@@ -434,6 +516,7 @@ export interface LibraryGroupsDialogProps {
 export function LibraryGroupsDialog({
   open,
   groups,
+  mods = [],
   target,
   targetKey,
   onClose,
@@ -441,40 +524,29 @@ export function LibraryGroupsDialog({
 }: LibraryGroupsDialogProps) {
   const { t } = useTranslation();
   const [draft, setDraft] = useState<LibraryGroup[]>([]);
-  const [newName, setNewName] = useState('');
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [memberSearch, setMemberSearch] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
     if (open) {
       setDraft(groups.map((g) => ({ ...g, members: [...g.members] })));
-      setNewName('');
+      setExpandedId(null);
+      setMemberSearch('');
       setError('');
     }
   }, [open, groups]);
 
-  const addGroup = () => {
-    const name = newName.trim();
-    if (!name) {
-      return;
-    }
-    const id = `g-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-    setDraft((prev) => [...prev, { id, name, order: prev.length, members: [] }]);
-    setNewName('');
-  };
-
-  const toggleMember = (groupId: string) => {
-    if (!targetKey) {
-      return;
-    }
+  const toggleMemberKey = (groupId: string, key: string) => {
     setDraft((prev) =>
       prev.map((g) => {
         if (g.id !== groupId) {
           return g;
         }
-        const has = g.members.includes(targetKey);
+        const has = g.members.includes(key);
         return {
           ...g,
-          members: has ? g.members.filter((m) => m !== targetKey) : [...g.members, targetKey],
+          members: has ? g.members.filter((m) => m !== key) : [...g.members, key],
         };
       }),
     );
@@ -496,6 +568,12 @@ export function LibraryGroupsDialog({
     }
   };
 
+  const assignedElsewhere = new Set<string>();
+  for (const g of draft) {
+    for (const m of g.members) assignedElsewhere.add(m);
+  }
+  const q = memberSearch.trim().toLowerCase();
+
   return (
     <Dialog
       open={open}
@@ -505,84 +583,154 @@ export function LibraryGroupsDialog({
         }
       }}
     >
-      <DialogSurface style={{ maxWidth: 560 }}>
+      <DialogSurface style={{ maxWidth: 620 }}>
         <DialogBody>
           <DialogTitle>
             {target
               ? t('library.groupsAssignTitle', '模组分组：{{name}}', { name: target.name })
-              : t('library.groupsDialogTitle', '自定义分组')}
+              : t('library.manageGroups', '管理分组')}
           </DialogTitle>
           <DialogContent style={{ display: 'grid', gap: 12 }}>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <Input
-                style={{ flex: 1, minWidth: 0 }}
-                value={newName}
-                placeholder={t('library.groupNamePlaceholder', '新分组名称…')}
-                disabled={busy}
-                onChange={(_, d) => setNewName(d.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    addGroup();
-                  }
-                }}
-              />
-              <Button disabled={busy || !newName.trim()} onClick={addGroup}>
-                {t('common.add', '添加')}
-              </Button>
-            </div>
             {draft.length === 0 ? (
               <div style={{ color: 'var(--studio-text-muted)', fontSize: 12.5 }}>
                 {t('library.groupsEmpty', '还没有自定义分组')}
               </div>
             ) : (
-              <div style={{ display: 'grid', gap: 8, maxHeight: '48vh', overflow: 'auto' }}>
+              <div style={{ display: 'grid', gap: 8, maxHeight: '56vh', overflow: 'auto' }}>
                 {draft.map((group) => (
                   <div
                     key={group.id}
                     style={{
-                      display: 'flex',
-                      alignItems: 'center',
+                      display: 'grid',
                       gap: 8,
                       padding: '6px 9px',
                       border: '1px solid var(--studio-border)',
                       borderRadius: 8,
                     }}
                   >
-                    <Input
-                      style={{ flex: 1, minWidth: 0 }}
-                      value={group.name}
-                      disabled={busy}
-                      onChange={(_, d) =>
-                        setDraft((prev) =>
-                          prev.map((g) => (g.id === group.id ? { ...g, name: d.value } : g)),
-                        )
-                      }
-                    />
-                    {targetKey ? (
-                      <label style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 12 }}>
-                        <input
-                          type="checkbox"
-                          checked={group.members.includes(targetKey)}
-                          onChange={() => toggleMember(group.id)}
-                        />
-                        {t('library.groupInclude', '包含此模组')}
-                      </label>
-                    ) : (
-                      <span style={{ fontSize: 12, color: 'var(--studio-text-muted)' }}>
-                        {t('library.groupMemberCount', '{{count}} 个模组', {
-                          count: group.members.length,
-                        })}
-                      </span>
-                    )}
-                    <Button
-                      size="small"
-                      appearance="subtle"
-                      disabled={busy}
-                      onClick={() => setDraft((prev) => prev.filter((g) => g.id !== group.id))}
-                    >
-                      {t('common.remove', '移除')}
-                    </Button>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <Input
+                        style={{ flex: 1, minWidth: 0 }}
+                        value={group.name}
+                        disabled={busy}
+                        onChange={(_, d) =>
+                          setDraft((prev) =>
+                            prev.map((g) => (g.id === group.id ? { ...g, name: d.value } : g)),
+                          )
+                        }
+                      />
+                      {targetKey ? (
+                        <label style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 12 }}>
+                          <input
+                            type="checkbox"
+                            checked={group.members.includes(targetKey)}
+                            onChange={() => toggleMemberKey(group.id, targetKey)}
+                          />
+                          {t('library.groupInclude', '包含此模组')}
+                        </label>
+                      ) : (
+                        <>
+                          <span style={{ fontSize: 12, color: 'var(--studio-text-muted)' }}>
+                            {t('library.groupMemberCount', '{{count}} 个模组', {
+                              count: group.members.length,
+                            })}
+                          </span>
+                          <Button
+                            size="small"
+                            disabled={busy}
+                            onClick={() => {
+                              setMemberSearch('');
+                              setExpandedId((cur) => (cur === group.id ? null : group.id));
+                            }}
+                          >
+                            {t('library.groupMembers', '成员')}
+                          </Button>
+                        </>
+                      )}
+                      <Button
+                        size="small"
+                        appearance="subtle"
+                        disabled={busy}
+                        onClick={() => {
+                          setDraft((prev) => prev.filter((g) => g.id !== group.id));
+                          if (expandedId === group.id) setExpandedId(null);
+                        }}
+                      >
+                        {t('library.deleteGroup', '删除分组')}
+                      </Button>
+                    </div>
+                    {!targetKey && expandedId === group.id ? (
+                      <div
+                        style={{
+                          display: 'grid',
+                          gap: 6,
+                          padding: '6px 8px',
+                          borderTop: '1px solid var(--studio-border)',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <span style={{ fontSize: 12, color: 'var(--studio-text-muted)' }}>
+                            {t('library.groupMembersHint', '勾选未分组的模组移入此分组')}
+                          </span>
+                          <Input
+                            size="small"
+                            style={{ flex: 1, minWidth: 0 }}
+                            value={memberSearch}
+                            placeholder={t('library.groupMemberSearch', '搜索模组…')}
+                            disabled={busy}
+                            onChange={(_, d) => setMemberSearch(d.value)}
+                          />
+                        </div>
+                        {(() => {
+                          const candidates = mods.filter((m) => {
+                            const key = modLogicalKey(m);
+                            const inGroup = group.members.includes(key);
+                            if (!inGroup && assignedElsewhere.has(key)) return false;
+                            if (q && !`${m.name} ${m.charDisplay}`.toLowerCase().includes(q)) return false;
+                            return true;
+                          });
+                          if (candidates.length === 0) {
+                            return (
+                              <div style={{ fontSize: 12, color: 'var(--studio-text-muted)' }}>
+                                {t('library.groupMembersEmpty', '暂无可移入的未分组模组')}
+                              </div>
+                            );
+                          }
+                          return (
+                            <div style={{ display: 'grid', gap: 2, maxHeight: 220, overflow: 'auto' }}>
+                              {candidates.map((m) => {
+                                const key = modLogicalKey(m);
+                                const checked = group.members.includes(key);
+                                return (
+                                  <label
+                                    key={`${m.ecosystem}:${m.id}:${m.inActiveDir ? 'mods' : 'library'}`}
+                                    style={{
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      gap: 6,
+                                      fontSize: 12,
+                                      padding: '2px 4px',
+                                    }}
+                                  >
+                                    <input
+                                      type="checkbox"
+                                      checked={checked}
+                                      onChange={() => toggleMemberKey(group.id, key)}
+                                    />
+                                    <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                      {m.name}
+                                    </span>
+                                    <span style={{ color: 'var(--studio-text-muted)' }}>
+                                      {m.charDisplay}
+                                    </span>
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          );
+                        })()}
+                      </div>
+                    ) : null}
                   </div>
                 ))}
               </div>

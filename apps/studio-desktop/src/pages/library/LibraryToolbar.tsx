@@ -611,6 +611,7 @@ export function LibraryCharRail({
   groupFilter,
   onSelectGroup,
   onManageGroups,
+  onNewGroup,
   showGroups = false,
 }: {
   totalCount: number;
@@ -624,6 +625,7 @@ export function LibraryCharRail({
   groupFilter?: string;
   onSelectGroup?: (groupId: string) => void;
   onManageGroups?: () => void;
+  onNewGroup?: () => void;
   showGroups?: boolean;
 }) {
   const { t, i18n } = useTranslation();
@@ -745,6 +747,15 @@ export function LibraryCharRail({
             <strong style={{ fontSize: 12.5 }}>{t('library.filterAll', '全部')}</strong>
             <span style={{ fontSize: 11, color: 'var(--studio-text-muted)' }}>{totalCount}</span>
           </button>
+          {visibleTiles.map((tile, idx) => (
+            <OperatorAvatarTile
+              key={tile.label}
+              tile={tile}
+              selected={charFilter === tile.label}
+              eager={idx < 30}
+              onClick={() => onSelectChar(tile.label)}
+            />
+          ))}
           {showGroups && scope !== 'weapons'
             ? (groups ?? []).map((group) => (
                 <button
@@ -778,13 +789,13 @@ export function LibraryCharRail({
                 </button>
               ))
             : null}
-          {showGroups && scope !== 'weapons' && onManageGroups ? (
+          {showGroups && scope !== 'weapons' && (onNewGroup ?? onManageGroups) ? (
             <button
               type="button"
               className="studio-op-tile studio-op-tile-add"
               title={t('library.newGroup', '新建分组')}
               aria-label={t('library.newGroup', '新建分组')}
-              onClick={onManageGroups}
+              onClick={onNewGroup ?? onManageGroups}
             >
               <span className="studio-op-tile-add-plus">＋</span>
               <span className="studio-op-tile-name">
@@ -792,15 +803,6 @@ export function LibraryCharRail({
               </span>
             </button>
           ) : null}
-          {visibleTiles.map((tile, idx) => (
-            <OperatorAvatarTile
-              key={tile.label}
-              tile={tile}
-              selected={charFilter === tile.label}
-              eager={idx < 30}
-              onClick={() => onSelectChar(tile.label)}
-            />
-          ))}
         </div>
       ) : (
         <div className="lib-char-list">
@@ -815,38 +817,6 @@ export function LibraryCharRail({
             </span>
             <span className="lib-char-count">{totalCount}</span>
           </button>
-          {showGroups
-            ? (groups ?? []).map((group) => (
-                <button
-                  key={`group-${group.id}`}
-                  type="button"
-                  className="lib-char-item"
-                  title={group.name}
-                  aria-pressed={groupFilter === group.id}
-                  onClick={() => onSelectGroup?.(group.id)}
-                >
-                  <span className="lib-char-item-main">
-                    <span
-                      className="lib-group-dot"
-                      style={{ background: group.color || 'var(--studio-accent)' }}
-                      aria-hidden="true"
-                    />
-                    <span className="lib-char-item-name">{group.name}</span>
-                  </span>
-                  <span className="lib-char-item-right">
-                    {group.hasActive ? <span className="lib-char-dot" aria-hidden="true" /> : null}
-                    <span className="lib-char-count">{group.count}</span>
-                  </span>
-                </button>
-              ))
-            : null}
-          {showGroups && onManageGroups ? (
-            <button type="button" className="lib-char-item" onClick={onManageGroups}>
-              <span className="lib-char-item-main">
-                <span className="lib-char-item-name">{t('library.newGroup', '新建分组')} ＋</span>
-              </span>
-            </button>
-          ) : null}
           {visibleTiles.map((tile) => (
             <button
               key={tile.label}
@@ -883,6 +853,42 @@ export function LibraryCharRail({
               </span>
             </button>
           ))}
+          {showGroups
+            ? (groups ?? []).map((group) => (
+                <button
+                  key={`group-${group.id}`}
+                  type="button"
+                  className="lib-char-item"
+                  title={group.name}
+                  aria-pressed={groupFilter === group.id}
+                  onClick={() => onSelectGroup?.(group.id)}
+                >
+                  <span className="lib-char-item-main">
+                    <span
+                      className="lib-group-dot"
+                      style={{ background: group.color || 'var(--studio-accent)' }}
+                      aria-hidden="true"
+                    />
+                    <span className="lib-char-item-name">{group.name}</span>
+                  </span>
+                  <span className="lib-char-item-right">
+                    {group.hasActive ? <span className="lib-char-dot" aria-hidden="true" /> : null}
+                    <span className="lib-char-count">{group.count}</span>
+                  </span>
+                </button>
+              ))
+            : null}
+          {showGroups && (onNewGroup ?? onManageGroups) ? (
+            <button
+              type="button"
+              className="lib-char-item"
+              onClick={onNewGroup ?? onManageGroups}
+            >
+              <span className="lib-char-item-main">
+                <span className="lib-char-item-name">{t('library.newGroup', '新建分组')} ＋</span>
+              </span>
+            </button>
+          ) : null}
         </div>
       )}
     </aside>

@@ -683,7 +683,11 @@ export function useLibraryController(ecosystem: EcosystemId) {
     setError('');
     try {
       const res = await call('library.groups.save', { groups: next });
-      setGroups(res.groups ?? next);
+      const saved = res.groups ?? next;
+      setGroups(saved);
+      if (groupFilter && !saved.some((g) => g.id === groupFilter)) {
+        setGroupFilter('');
+      }
     } catch (err) {
       setError(String(err));
       throw err;
