@@ -1,6 +1,8 @@
 /**
- * Delete confirmation and cover-lightbox dialogs for the Unified Mod Library.
+ * Dialogs for the Unified Mod Library: delete/trash confirmation, recycle bin,
+ * ignore list, folder rename, custom groups, and cover lightbox.
  */
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Button,
@@ -10,15 +12,18 @@ import {
   DialogContent,
   DialogSurface,
   DialogTitle,
+  Input,
+  Spinner,
 } from '@fluentui/react-components';
 import type { EcosystemId } from '../../ecosystems/types';
+import type { LibraryGroup, LibraryTrashItem } from '../../rpc/schema';
 import type { LibraryItem } from './libraryTypes';
 
 export interface LibraryDeleteDialogProps {
   ecosystem: EcosystemId;
   target: LibraryItem | null;
   onCancel: () => void;
-  onConfirm: () => void;
+  onConfirm: (permanent: boolean) => void;
 }
 
 export function LibraryDeleteDialog({
@@ -28,6 +33,11 @@ export function LibraryDeleteDialog({
   onConfirm,
 }: LibraryDeleteDialogProps) {
   const { t } = useTranslation();
+  const [stage, setStage] = useState<'trash' | 'permanent'>('trash');
+  useEffect(() => {
+    setStage('trash');
+  }, [target]);
+  const permanent = ecosystem !== 'eff' || stage === 'permanent';
   return (
     <Dialog
       open={target != null}
@@ -39,14 +49,29 @@ export function LibraryDeleteDialog({
     >
       <DialogSurface>
         <DialogBody>
-          <DialogTitle>{t('library.deleteTitle', '删除模组')}</DialogTitle>
+          <DialogTitle>
+            {ecosystem === 'eff' && stage === 'trash'
+              ? t('library.trashTitle', '移入回收站')
+              : t('library.deleteTitle', '删除模组')}
+          </DialogTitle>
           <DialogContent>
             {ecosystem === 'eff' ? (
-              <>
-                {t('library.deleteConfirm', '永久删除该模组文件夹？此操作无法撤销。')}
-                <br />
-                <strong>{target?.name}</strong>
-              </>
+              stage === 'trash' ? (
+                <>
+                  {t(
+                    'library.trashConfirm',
+                    '将把该模组文件夹移入 Studio 回收站（data/trash），之后可以恢复。',
+                  )}
+                  <br />
+                  <strong>{target?.name}</strong>
+                </>
+              ) : (
+                <>
+                  {t('library.deleteConfirm', '彻底删除该模组文件夹？此操作无法撤销。')}
+                  <br />
+                  <strong>{target?.name}</strong>
+                </>
+              )
             ) : (
               t('library.deleteConfirmBody', '将永久删除 {{name}}，此操作不可撤销。', {
                 name: target?.name ?? '',
@@ -54,11 +79,522 @@ export function LibraryDeleteDialog({
             )}
           </DialogContent>
           <DialogActions>
-            <Button appearance="secondary" onClick={onCancel}>
+            {ecosystem === 'eff' && stage === 'permanent' ? (
+              <Button appearance="secondary" onClick={() => setStage('trash')}>
+                {t('common.back', '返回')}
+              </Button>
+            ) : (
+              <Button appearance="secondary" onClick={onCancel}>
+                {t('common.cancel', '取消')}
+              </Button>
+            )}
+            {ecosystem === 'eff' && stage === 'trash' ? (
+              <Button appearance="secondary" onClick={() => setStage('permanent')}>
+                {t('library.deletePermanent', '彻底删除')}
+              </Button>
+            ) : null}
+            <Button appearance="primary" onClick={() => onConfirm(permanent)}>
+              {ecosystem === 'eff' && stage === 'trash'
+                ? t('library.moveToTrash', '移入回收站')
+                : t('library.deleteTitle', '删除模组')}
+            </Button>
+          </DialogActions>
+        </DialogBody>
+      </DialogSurface>
+    </Dialog>
+  );
+}
+
+export interface LibraryTrashDialogProps {
+  open: boolean;
+  items: LibraryTrashItem[];
+  busy: boolean;
+  onClose: () => void;
+  onRefresh: () => void;
+  onRestore: (id: string) => void;
+  onPurge: (id?: string) => void;
+}
+
+export function LibraryTrashDialog({
+  open,
+  items,
+  busy,
+  onClose,
+  onRefresh,
+  onRestore,
+  onPurge,
+}: LibraryTrashDialogProps) {
+  const { t } = useTranslation();
+  useEffect(() => {
+    if (open) {
+      onRefresh();
+    }
+  }, [open, onRefresh]);
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(_ev, d) => {
+        if (!d.open) {
+          onClose();
+        }
+      }}
+    >
+      <DialogSurface style={{ maxWidth: 620 }}>
+        <DialogBody>
+          <DialogTitle>{t('library.trashDialogTitle', '回收站')}</DialogTitle>
+          <DialogContent>
+            {items.length === 0 ? (
+              <div style={{ color: 'var(--studio-text-muted)', padding: '18px 0' }}>
+                {t('library.trashEmpty', '回收站为空')}
+              </div>
+            ) : (
+              <div style={{ display: 'grid', gap: 8, maxHeight: '50vh', overflow: 'auto' }}>
+                {items.map((item) => (
+                  <div
+                    key={item.id}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 10,
+                      padding: '8px 10px',
+                      border: '1px solid var(--studio-border)',
+                      borderRadius: 8,
+                    }}
+                  >
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        {item.folder_name}
+                      </div>
+                      <div style={{ fontSize: 11.5, color: 'var(--studio-text-muted)' }}>
+                        {[
+                          item.char_display,
+                          typeof item.size_mb === 'number' ? `${item.size_mb.toFixed(1)} MB` : '',
+                          item.deleted_at_iso ||
+                            (item.deleted_at
+                              ? new Date(item.deleted_at * 1000).toLocaleString()
+                              : ''),
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </div>
+                    </div>
+                    <Button
+                      size="small"
+                      disabled={busy || item.available === false}
+                      onClick={() => onRestore(item.id)}
+                    >
+                      {t('library.restore', '恢复')}
+                    </Button>
+                    <Button size="small" disabled={busy} onClick={() => onPurge(item.id)}>
+                      {t('library.purge', '彻底删除')}
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </DialogContent>
+          <DialogActions>
+            {items.length > 0 ? (
+              <Button
+                appearance="secondary"
+                disabled={busy}
+                onClick={() => onPurge(undefined)}
+              >
+                {t('library.purgeAll', '清空回收站')}
+              </Button>
+            ) : null}
+            <Button onClick={onClose}>{t('common.close', '关闭')}</Button>
+          </DialogActions>
+        </DialogBody>
+      </DialogSurface>
+    </Dialog>
+  );
+}
+
+export interface LibraryIgnoreDialogProps {
+  open: boolean;
+  patterns: string[];
+  onClose: () => void;
+  onAdd: (pattern: string) => Promise<void>;
+  onRemove: (pattern: string) => Promise<void>;
+}
+
+export function LibraryIgnoreDialog({
+  open,
+  patterns,
+  onClose,
+  onAdd,
+  onRemove,
+}: LibraryIgnoreDialogProps) {
+  const { t } = useTranslation();
+  const [value, setValue] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    if (open) {
+      setValue('');
+      setError('');
+    }
+  }, [open]);
+  const submit = async () => {
+    const pattern = value.trim();
+    if (!pattern) {
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      await onAdd(pattern);
+      setValue('');
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(_ev, d) => {
+        if (!d.open) {
+          onClose();
+        }
+      }}
+    >
+      <DialogSurface style={{ maxWidth: 520 }}>
+        <DialogBody>
+          <DialogTitle>{t('library.ignoreDialogTitle', '忽略名单（不再管理）')}</DialogTitle>
+          <DialogContent style={{ display: 'grid', gap: 12 }}>
+            <div style={{ fontSize: 12.5, color: 'var(--studio-text-muted)' }}>
+              {t(
+                'library.ignoreDialogHint',
+                '命中以下名称或通配符（* / ?）的文件夹不会出现在模组库中，也不会被激活、归档、重命名或删除。',
+              )}
+            </div>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <Input
+                style={{ flex: 1, minWidth: 0 }}
+                value={value}
+                placeholder={t('library.ignorePatternPlaceholder', '文件夹名或通配符，例如 Tool*')}
+                disabled={busy}
+                onChange={(_, d) => setValue(d.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    void submit();
+                  }
+                }}
+              />
+              <Button appearance="primary" disabled={busy || !value.trim()} onClick={() => void submit()}>
+                {t('common.add', '添加')}
+              </Button>
+            </div>
+            {error ? <div style={{ color: 'var(--colorPaletteRedForeground1)', fontSize: 12 }}>{error}</div> : null}
+            <div style={{ display: 'grid', gap: 6, maxHeight: '40vh', overflow: 'auto' }}>
+              {patterns.length === 0 ? (
+                <div style={{ color: 'var(--studio-text-muted)', fontSize: 12.5 }}>
+                  {t('library.ignoreEmpty', '当前没有忽略规则')}
+                </div>
+              ) : (
+                patterns.map((pattern) => (
+                  <div
+                    key={pattern}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 8,
+                      padding: '5px 9px',
+                      border: '1px solid var(--studio-border)',
+                      borderRadius: 7,
+                    }}
+                  >
+                    <code style={{ flex: 1, fontSize: 12.5 }}>{pattern}</code>
+                    <Button
+                      size="small"
+                      appearance="subtle"
+                      disabled={busy}
+                      onClick={() => void onRemove(pattern)}
+                    >
+                      {t('common.remove', '移除')}
+                    </Button>
+                  </div>
+                ))
+              )}
+            </div>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={onClose}>{t('common.close', '关闭')}</Button>
+          </DialogActions>
+        </DialogBody>
+      </DialogSurface>
+    </Dialog>
+  );
+}
+
+export interface LibraryRenameDialogProps {
+  target: LibraryItem | null;
+  busy: boolean;
+  onClose: () => void;
+  onRename: (newName: string) => Promise<void>;
+}
+
+export function LibraryRenameDialog({
+  target,
+  busy,
+  onClose,
+  onRename,
+}: LibraryRenameDialogProps) {
+  const { t } = useTranslation();
+  const [name, setName] = useState('');
+  const [error, setError] = useState('');
+  useEffect(() => {
+    setName(target?.id ?? '');
+    setError('');
+  }, [target]);
+  const clean = name.trim();
+  const invalid =
+    !clean ||
+    clean === target?.id ||
+    clean.startsWith('.') ||
+    clean.endsWith('.') ||
+    clean.endsWith(' ') ||
+    /[<>:"/\\|?*]/.test(clean);
+  const submit = async () => {
+    if (invalid || !target) {
+      return;
+    }
+    setError('');
+    try {
+      await onRename(clean);
+      onClose();
+    } catch (err) {
+      setError(String(err));
+    }
+  };
+  return (
+    <Dialog
+      open={target != null}
+      onOpenChange={(_ev, d) => {
+        if (!d.open && !busy) {
+          onClose();
+        }
+      }}
+    >
+      <DialogSurface style={{ maxWidth: 480 }}>
+        <DialogBody>
+          <DialogTitle>{t('library.renameTitle', '重命名文件夹')}</DialogTitle>
+          <DialogContent style={{ display: 'grid', gap: 12 }}>
+            <div style={{ fontSize: 12.5, color: 'var(--studio-text-muted)' }}>
+              {t('library.renameHint', '只修改磁盘上的模组文件夹名；显示名称仍由「编辑模组信息」管理。')}
+            </div>
+            <Input
+              value={name}
+              disabled={busy}
+              autoFocus
+              onChange={(_, d) => setName(d.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  void submit();
+                }
+              }}
+            />
+            {target && clean && !invalid ? (
+              <div style={{ fontSize: 12, color: 'var(--studio-text-muted)', wordBreak: 'break-all' }}>
+                {t('library.renameTargetPreview', '新目录：{{path}}', {
+                  path: target.path.replace(/[^/\\]+$/, clean),
+                })}
+              </div>
+            ) : null}
+            {error ? <div style={{ color: 'var(--colorPaletteRedForeground1)', fontSize: 12 }}>{error}</div> : null}
+          </DialogContent>
+          <DialogActions>
+            <Button disabled={busy} onClick={onClose}>
               {t('common.cancel', '取消')}
             </Button>
-            <Button appearance="primary" onClick={onConfirm}>
-              {t('library.deleteTitle', '删除模组')}
+            <Button appearance="primary" disabled={busy || invalid} onClick={() => void submit()}>
+              {busy ? <Spinner size="extra-tiny" /> : t('common.save', '保存')}
+            </Button>
+          </DialogActions>
+        </DialogBody>
+      </DialogSurface>
+    </Dialog>
+  );
+}
+
+export interface LibraryGroupsDialogProps {
+  open: boolean;
+  groups: LibraryGroup[];
+  target?: LibraryItem | null;
+  targetKey?: string;
+  onClose: () => void;
+  onSave: (groups: LibraryGroup[]) => Promise<void>;
+}
+
+export function LibraryGroupsDialog({
+  open,
+  groups,
+  target,
+  targetKey,
+  onClose,
+  onSave,
+}: LibraryGroupsDialogProps) {
+  const { t } = useTranslation();
+  const [draft, setDraft] = useState<LibraryGroup[]>([]);
+  const [newName, setNewName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    if (open) {
+      setDraft(groups.map((g) => ({ ...g, members: [...g.members] })));
+      setNewName('');
+      setError('');
+    }
+  }, [open, groups]);
+
+  const addGroup = () => {
+    const name = newName.trim();
+    if (!name) {
+      return;
+    }
+    const id = `g-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    setDraft((prev) => [...prev, { id, name, order: prev.length, members: [] }]);
+    setNewName('');
+  };
+
+  const toggleMember = (groupId: string) => {
+    if (!targetKey) {
+      return;
+    }
+    setDraft((prev) =>
+      prev.map((g) => {
+        if (g.id !== groupId) {
+          return g;
+        }
+        const has = g.members.includes(targetKey);
+        return {
+          ...g,
+          members: has ? g.members.filter((m) => m !== targetKey) : [...g.members, targetKey],
+        };
+      }),
+    );
+  };
+
+  const save = async () => {
+    const cleaned = draft
+      .map((g) => ({ ...g, name: g.name.trim() }))
+      .filter((g) => g.name);
+    setBusy(true);
+    setError('');
+    try {
+      await onSave(cleaned);
+      onClose();
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(_ev, d) => {
+        if (!d.open && !busy) {
+          onClose();
+        }
+      }}
+    >
+      <DialogSurface style={{ maxWidth: 560 }}>
+        <DialogBody>
+          <DialogTitle>
+            {target
+              ? t('library.groupsAssignTitle', '模组分组：{{name}}', { name: target.name })
+              : t('library.groupsDialogTitle', '自定义分组')}
+          </DialogTitle>
+          <DialogContent style={{ display: 'grid', gap: 12 }}>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <Input
+                style={{ flex: 1, minWidth: 0 }}
+                value={newName}
+                placeholder={t('library.groupNamePlaceholder', '新分组名称…')}
+                disabled={busy}
+                onChange={(_, d) => setNewName(d.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    addGroup();
+                  }
+                }}
+              />
+              <Button disabled={busy || !newName.trim()} onClick={addGroup}>
+                {t('common.add', '添加')}
+              </Button>
+            </div>
+            {draft.length === 0 ? (
+              <div style={{ color: 'var(--studio-text-muted)', fontSize: 12.5 }}>
+                {t('library.groupsEmpty', '还没有自定义分组')}
+              </div>
+            ) : (
+              <div style={{ display: 'grid', gap: 8, maxHeight: '48vh', overflow: 'auto' }}>
+                {draft.map((group) => (
+                  <div
+                    key={group.id}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 8,
+                      padding: '6px 9px',
+                      border: '1px solid var(--studio-border)',
+                      borderRadius: 8,
+                    }}
+                  >
+                    <Input
+                      style={{ flex: 1, minWidth: 0 }}
+                      value={group.name}
+                      disabled={busy}
+                      onChange={(_, d) =>
+                        setDraft((prev) =>
+                          prev.map((g) => (g.id === group.id ? { ...g, name: d.value } : g)),
+                        )
+                      }
+                    />
+                    {targetKey ? (
+                      <label style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 12 }}>
+                        <input
+                          type="checkbox"
+                          checked={group.members.includes(targetKey)}
+                          onChange={() => toggleMember(group.id)}
+                        />
+                        {t('library.groupInclude', '包含此模组')}
+                      </label>
+                    ) : (
+                      <span style={{ fontSize: 12, color: 'var(--studio-text-muted)' }}>
+                        {t('library.groupMemberCount', '{{count}} 个模组', {
+                          count: group.members.length,
+                        })}
+                      </span>
+                    )}
+                    <Button
+                      size="small"
+                      appearance="subtle"
+                      disabled={busy}
+                      onClick={() => setDraft((prev) => prev.filter((g) => g.id !== group.id))}
+                    >
+                      {t('common.remove', '移除')}
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )}
+            {error ? <div style={{ color: 'var(--colorPaletteRedForeground1)', fontSize: 12 }}>{error}</div> : null}
+          </DialogContent>
+          <DialogActions>
+            <Button disabled={busy} onClick={onClose}>
+              {t('common.cancel', '取消')}
+            </Button>
+            <Button appearance="primary" disabled={busy} onClick={() => void save()}>
+              {busy ? <Spinner size="extra-tiny" /> : t('common.save', '保存')}
             </Button>
           </DialogActions>
         </DialogBody>

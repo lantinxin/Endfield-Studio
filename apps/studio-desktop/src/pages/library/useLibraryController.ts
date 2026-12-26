@@ -11,6 +11,8 @@ import { call, onNotification } from '../../rpc/client';
 import type {
   EcosystemLibraryScanResult,
   EffLibraryScanResult,
+  LibraryGroup,
+  LibraryTrashItem,
 } from '../../rpc/schema';
 import { useAppStore } from '../../stores/appStore';
 import {
@@ -22,7 +24,7 @@ import {
   type SortMode,
   type StatusFilter,
 } from './libraryTypes';
-import { withModInfo, modInfoStore, type ModInfo } from './libraryModInfo';
+import { withModInfo, modInfoStore, infoKey, modLogicalKey, type ModInfo } from './libraryModInfo';
 
 const LIBRARY_SCAN_CACHE = new Map<string, NormalizedLibraryScan>();
 
@@ -74,6 +76,13 @@ export function useLibraryController(ecosystem: EcosystemId) {
   const [importOpen, setImportOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [exclusivePerChar, setExclusivePerChar] = useExclusivePerCharacter();
+  const [groups, setGroups] = useState<LibraryGroup[]>([]);
+  const [groupFilter, setGroupFilter] = useState('');
+  const [selectMode, setSelectMode] = useState(false);
+  const [checkedIds, setCheckedIds] = useState<Record<string, boolean>>({});
+  const [trashItems, setTrashItems] = useState<LibraryTrashItem[]>([]);
+  const [trashBusy, setTrashBusy] = useState(false);
+  const [renameBusy, setRenameBusy] = useState(false);
 
   const refresh = useCallback(
     (force = false) => {
@@ -111,11 +120,28 @@ export function useLibraryController(ecosystem: EcosystemId) {
   useEffect(() => {
     setScanState(LIBRARY_SCAN_CACHE.get(scanCacheKey) ?? null);
     setCharFilter('');
+    setGroupFilter('');
     setNotice('');
     setError('');
     setImportOpen(false);
     refresh(false);
   }, [ecosystem, refresh, scanCacheKey]);
+
+  useEffect(() => {
+    if (ecosystem !== 'eff') {
+      setGroups([]);
+      return undefined;
+    }
+    let active = true;
+    call('library.groups.list', {})
+      .then((res) => {
+        if (active) setGroups(res.groups ?? []);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [ecosystem]);
 
   useEffect(() => {
     if (catalogChars.length > 0) {
@@ -196,10 +222,31 @@ export function useLibraryController(ecosystem: EcosystemId) {
     return [...map.entries()].sort((a, b) => a[0].localeCompare(b[0], i18n.language));
   }, [entries, displayCharOf, i18n.language]);
 
+  const groupStats = useMemo(
+    () =>
+      groups.map((g) => {
+        const members = new Set(g.members);
+        const matched = entries.filter((e) => members.has(modLogicalKey(e)));
+        return {
+          id: g.id,
+          name: g.name,
+          color: g.color,
+          count: matched.length,
+          hasActive: matched.some((e) => e.enabled),
+        };
+      }),
+    [groups, entries],
+  );
+
   const scopedByCharAndQuery = useMemo(() => {
     let list = entries;
     if (charFilter) {
       list = list.filter((e) => displayCharOf(e) === charFilter);
+    }
+    if (groupFilter) {
+      const group = groups.find((g) => g.id === groupFilter);
+      const members = new Set(group?.members ?? []);
+      list = list.filter((e) => members.has(modLogicalKey(e)));
     }
     const needle = query.trim().toLowerCase();
     if (needle) {
@@ -211,7 +258,7 @@ export function useLibraryController(ecosystem: EcosystemId) {
       );
     }
     return list;
-  }, [entries, charFilter, query, displayCharOf]);
+  }, [entries, charFilter, groupFilter, groups, query, displayCharOf]);
 
   const statusCounts = useMemo(() => {
     let active = 0;
@@ -255,10 +302,13 @@ export function useLibraryController(ecosystem: EcosystemId) {
     return sorted;
   }, [scopedByCharAndQuery, statusFilter, sortMode, displayCharOf, i18n.language]);
 
-  const hasActiveFilters = Boolean(query.trim() || charFilter || statusFilter !== 'all');
+  const hasActiveFilters = Boolean(
+    query.trim() || charFilter || groupFilter || statusFilter !== 'all',
+  );
   const resetFilters = () => {
     setQuery('');
     setCharFilter('');
+    setGroupFilter('');
     setCharSearch('');
     setStatusFilter('all');
   };
@@ -379,14 +429,43 @@ export function useLibraryController(ecosystem: EcosystemId) {
     }
   };
 
-  const handleConfirmDelete = async () => {
+  const handleConfirmDelete = async (permanent = false) => {
     if (!deleteTarget) {
       return;
     }
     const target = deleteTarget;
     setDeleteTarget(null);
     if (ecosystem === 'eff') {
-      await runEffAction('library.delete', target);
+      setPendingIds((p) => ({ ...p, [target.id]: true }));
+      setError('');
+      try {
+        const res = await call('library.delete', {
+          folder: target.id,
+          inMods: target.inActiveDir,
+          confirm: true,
+          permanent,
+        });
+        if (res.scan && Array.isArray(res.scan.entries)) {
+          setScan(normalizeEffScan(res.scan));
+        }
+        if (permanent && target.info) {
+          await forgetInfo(target.info);
+        }
+        setNotice(
+          permanent
+            ? t('library.deletedPermanentNotice', '已彻底删除 {{name}}', { name: target.name })
+            : t('library.trashedNotice', '已将 {{name}} 移入回收站', { name: target.name }),
+        );
+      } catch (err) {
+        setError(String(err));
+        refresh(true);
+      } finally {
+        setPendingIds((p) => {
+          const next = { ...p };
+          delete next[target.id];
+          return next;
+        });
+      }
       return;
     }
     setPendingIds((p) => ({ ...p, [target.id]: true }));
@@ -463,22 +542,199 @@ export function useLibraryController(ecosystem: EcosystemId) {
     void navigate({ to: '/viewer' });
   };
 
+  const handleIgnoreItem = async (item: LibraryItem) => {
+    if (ecosystem !== 'eff') {
+      return;
+    }
+    setPendingIds((p) => ({ ...p, [item.id]: true }));
+    setError('');
+    try {
+      const res = await call('library.ignore', { folder: item.id });
+      if (res.scan && Array.isArray(res.scan.entries)) {
+        setScan(normalizeEffScan(res.scan));
+      } else {
+        refresh(true);
+      }
+      setNotice(t('library.ignoredNotice', '已忽略 {{name}}，不再由 Studio 管理', { name: item.name }));
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setPendingIds((p) => {
+        const next = { ...p };
+        delete next[item.id];
+        return next;
+      });
+    }
+  };
+
+  const handleAddIgnorePattern = async (pattern: string) => {
+    setError('');
+    try {
+      const res = await call('library.ignore', { pattern });
+      if (res.scan && Array.isArray(res.scan.entries)) {
+        setScan(normalizeEffScan(res.scan));
+      } else {
+        refresh(true);
+      }
+    } catch (err) {
+      setError(String(err));
+      throw err;
+    }
+  };
+
+  const handleRemoveIgnorePattern = async (pattern: string) => {
+    setError('');
+    try {
+      const res = await call('library.unignore', { pattern });
+      if (res.scan && Array.isArray(res.scan.entries)) {
+        setScan(normalizeEffScan(res.scan));
+      } else {
+        refresh(true);
+      }
+    } catch (err) {
+      setError(String(err));
+    }
+  };
+
+  const handleRenameItem = async (item: LibraryItem, newName: string) => {
+    setRenameBusy(true);
+    setError('');
+    try {
+      const res = await call('library.rename', {
+        folder: item.id,
+        inMods: item.inActiveDir,
+        newName,
+      });
+      if (res.scan && Array.isArray(res.scan.entries)) {
+        setScan(normalizeEffScan(res.scan));
+      } else {
+        refresh(true);
+      }
+      if (item.info && res.path && res.new !== item.id) {
+        const oldKey = item.info.key;
+        const newKey = infoKey({ ecosystem: 'eff', path: res.path, id: res.new });
+        if (newKey !== oldKey) {
+          await saveInfo({ ...item.info, key: newKey }, oldKey);
+        }
+      }
+      if (selectedId === item.id) {
+        setSelectedId(res.new);
+      }
+      setNotice(t('library.renamedNotice', '已重命名为 {{name}}', { name: res.new }));
+    } catch (err) {
+      setError(String(err));
+      throw err;
+    } finally {
+      setRenameBusy(false);
+    }
+  };
+
+  const refreshTrash = useCallback(async () => {
+    if (ecosystem !== 'eff') {
+      setTrashItems([]);
+      return;
+    }
+    setTrashBusy(true);
+    try {
+      const res = await call('library.trash.list', {});
+      setTrashItems(res.items ?? []);
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setTrashBusy(false);
+    }
+  }, [ecosystem]);
+
+  const handleRestoreTrash = async (id: string) => {
+    setTrashBusy(true);
+    setError('');
+    try {
+      const res = await call('library.restore', { id });
+      if (res.scan && Array.isArray(res.scan.entries)) {
+        setScan(normalizeEffScan(res.scan));
+      }
+      await refreshTrash();
+      setNotice(t('library.restoredNotice', '已从回收站恢复'));
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setTrashBusy(false);
+    }
+  };
+
+  const handlePurgeTrash = async (id?: string) => {
+    setTrashBusy(true);
+    setError('');
+    try {
+      const res = await call('library.purge', id ? { id } : {});
+      if (res.scan && Array.isArray(res.scan.entries)) {
+        setScan(normalizeEffScan(res.scan));
+      }
+      await refreshTrash();
+      setNotice(t('library.purgedNotice', '已从回收站彻底删除'));
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setTrashBusy(false);
+    }
+  };
+
+  const handleSaveGroups = async (next: LibraryGroup[]) => {
+    setError('');
+    try {
+      const res = await call('library.groups.save', { groups: next });
+      setGroups(res.groups ?? next);
+    } catch (err) {
+      setError(String(err));
+      throw err;
+    }
+  };
+
+  const toggleChecked = (id: string) => {
+    setCheckedIds((prev) => {
+      const next = { ...prev };
+      if (next[id]) {
+        delete next[id];
+      } else {
+        next[id] = true;
+      }
+      return next;
+    });
+  };
+
+  const clearChecked = () => setCheckedIds({});
+
+  const selectChar = (name: string) => {
+    setGroupFilter('');
+    setCharFilter(name);
+  };
+
+  const selectGroup = (groupId: string) => {
+    setCharFilter('');
+    setGroupFilter((cur) => (cur === groupId ? '' : groupId));
+  };
+
   const setCoverBatchRequest = useAppStore((s) => s.setCoverBatchRequest);
   const [coverPromptOpen, setCoverPromptOpen] = useState(false);
 
   // BEM previews live inside the .bem package bytes, not as sibling image
   // files, so batch cover generation only applies to EFF/EFMI mod folders.
-  const allCoverItems = useMemo(() => {
-    if (ecosystem === 'bem') {
-      return [];
-    }
-    return entries.map((e) => ({
+  const toCoverItem = useCallback(
+    (e: LibraryItem) => ({
       name: e.name,
       ...(ecosystem === 'eff'
         ? { folder: e.id, inMods: e.inActiveDir }
         : { path: e.path, ecosystem }),
-    }));
-  }, [entries, ecosystem]);
+    }),
+    [ecosystem],
+  );
+
+  const allCoverItems = useMemo(() => {
+    if (ecosystem === 'bem') {
+      return [];
+    }
+    return entries.map(toCoverItem);
+  }, [entries, ecosystem, toCoverItem]);
 
   const coverlessItems = useMemo(() => {
     if (ecosystem === 'bem') {
@@ -486,13 +742,24 @@ export function useLibraryController(ecosystem: EcosystemId) {
     }
     return entries
       .filter((e) => !e.info?.cover && !e.preview && !e.previewFull)
-      .map((e) => ({
-        name: e.name,
-        ...(ecosystem === 'eff'
-          ? { folder: e.id, inMods: e.inActiveDir }
-          : { path: e.path, ecosystem }),
-      }));
-  }, [entries, ecosystem]);
+      .map(toCoverItem);
+  }, [entries, ecosystem, toCoverItem]);
+
+  const startCoverForItems = useCallback(
+    (items: LibraryItem[]) => {
+      if (!items.length) {
+        return;
+      }
+      setCoverBatchRequest({
+        items: items.map(toCoverItem),
+        returnTo: ecosystem === 'efmi' ? '/eco/efmi/library' : '/library',
+        nonce: Date.now(),
+      });
+      setCoverPromptOpen(false);
+      void navigate({ to: '/viewer' });
+    },
+    [ecosystem, navigate, setCoverBatchRequest, toCoverItem],
+  );
 
   const startCoverGeneration = useCallback(
     (mode: 'missing' | 'all' = 'missing') => {
@@ -510,6 +777,20 @@ export function useLibraryController(ecosystem: EcosystemId) {
     },
     [allCoverItems, coverlessItems, ecosystem, navigate, setCoverBatchRequest],
   );
+
+  const startCoverForItem = useCallback(
+    (item: LibraryItem) => {
+      startCoverForItems([item]);
+    },
+    [startCoverForItems],
+  );
+
+  const startCoverForSelected = useCallback(() => {
+    const items = entries.filter((e) => checkedIds[e.id]);
+    if (items.length) {
+      startCoverForItems(items);
+    }
+  }, [entries, checkedIds, startCoverForItems]);
 
   const sendToConvert = (item: LibraryItem, targetEco: 'eff' | 'bem') => {
     if (targetEco === 'bem') {
@@ -537,6 +818,13 @@ export function useLibraryController(ecosystem: EcosystemId) {
     setQuery,
     charFilter,
     setCharFilter,
+    selectChar,
+    groupFilter,
+    selectGroup,
+    setGroupFilter,
+    groups,
+    groupStats,
+    handleSaveGroups,
     charSearch,
     setCharSearch,
     statusFilter,
@@ -575,6 +863,21 @@ export function useLibraryController(ecosystem: EcosystemId) {
     runEffAction,
     handleToggleItem,
     handleConfirmDelete,
+    handleIgnoreItem,
+    handleAddIgnorePattern,
+    handleRemoveIgnorePattern,
+    handleRenameItem,
+    renameBusy,
+    trashItems,
+    trashBusy,
+    refreshTrash,
+    handleRestoreTrash,
+    handlePurgeTrash,
+    selectMode,
+    setSelectMode,
+    checkedIds,
+    toggleChecked,
+    clearChecked,
     handleImportEco,
     openInViewer,
     sendToConvert,
@@ -583,5 +886,8 @@ export function useLibraryController(ecosystem: EcosystemId) {
     coverPromptOpen,
     setCoverPromptOpen,
     startCoverGeneration,
+    startCoverForItem,
+    startCoverForSelected,
+    ignoredFolders: scan?.ignoredFolders ?? [],
   };
 }

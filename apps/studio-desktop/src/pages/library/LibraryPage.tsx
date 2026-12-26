@@ -26,11 +26,12 @@ import { BemModOptionsDialog } from './BemModOptionsDialog';
 import { EffHeaderActions, EffImportCard } from './EffModActions';
 import { KeybindEditor } from './KeybindEditor';
 import './library.css';
-import { LibraryCoverBatchDialog, LibraryDeleteDialog, LibraryLightboxDialog } from './LibraryDialogs';
+import { LibraryCoverBatchDialog, LibraryDeleteDialog, LibraryGroupsDialog, LibraryIgnoreDialog, LibraryLightboxDialog, LibraryRenameDialog, LibraryTrashDialog } from './LibraryDialogs';
 import { ModInfoDialog } from './ModInfoDialog';
 import { LibraryGridCard } from './LibraryGridCard';
 import { LibraryListRow } from './LibraryListRow';
 import { LibraryCharRail, LibraryToolbar } from './LibraryToolbar';
+import { modLogicalKey } from './libraryModInfo';
 import { normalizeEcoScan, openLocalPath, type LibraryItem } from './libraryTypes';
 import { useLibraryController } from './useLibraryController';
 
@@ -53,6 +54,20 @@ export function LibraryPage({
   const enabledEcosystems = useMemo(() => getEnabledEcosystems(settings), [settings]);
   const ctl = useLibraryController(ecosystem);
   const [editing, setEditing] = useState<LibraryItem | null>(null);
+  const [renameTarget, setRenameTarget] = useState<LibraryItem | null>(null);
+  const [trashOpen, setTrashOpen] = useState(false);
+  const [ignoreOpen, setIgnoreOpen] = useState(false);
+  const [groupsDialog, setGroupsDialog] = useState<{ open: boolean; target: LibraryItem | null }>({
+    open: false,
+    target: null,
+  });
+  const selectedCount = useMemo(
+    () => ctl.entries.filter((e) => ctl.checkedIds[e.id]).length,
+    [ctl.entries, ctl.checkedIds],
+  );
+  const activeGroupName = ctl.groupFilter
+    ? ctl.groups.find((g) => g.id === ctl.groupFilter)?.name ?? ''
+    : '';
 
   const switchEcosystem = (eco: EcosystemId) => {
     const dest =
@@ -152,8 +167,12 @@ export function LibraryPage({
       <PageHeader
         title={pageTitle}
         badge={
-          ctl.charFilter ? (
-            <StatusPill tone="accent" onClick={() => ctl.setCharFilter('')}>
+          activeGroupName ? (
+            <StatusPill tone="accent" onClick={() => ctl.selectGroup(ctl.groupFilter)}>
+              {activeGroupName} ×
+            </StatusPill>
+          ) : ctl.charFilter ? (
+            <StatusPill tone="accent" onClick={() => ctl.selectChar('')}>
               {ctl.charFilter} ×
             </StatusPill>
           ) : undefined
@@ -215,6 +234,40 @@ export function LibraryPage({
                   ) : null}
                 </button>
               ) : null}
+              {ecosystem === 'eff' ? (
+                <>
+                  <button
+                    type="button"
+                    className="lib-head-btn"
+                    onClick={() => setGroupsDialog({ open: true, target: null })}
+                    title={t('library.manageGroups', '管理分组')}
+                  >
+                    <span>{t('library.customGroups', '自定义分组')}</span>
+                    {ctl.groups.length > 0 ? (
+                      <span className="lib-head-badge">{ctl.groups.length}</span>
+                    ) : null}
+                  </button>
+                  <button
+                    type="button"
+                    className="lib-head-btn"
+                    onClick={() => setIgnoreOpen(true)}
+                    title={t('library.ignoreDialogTitle', '忽略名单（不再管理）')}
+                  >
+                    <span>{t('library.ignoreList', '忽略名单')}</span>
+                    {ctl.ignoredFolders.length > 0 ? (
+                      <span className="lib-head-badge">{ctl.ignoredFolders.length}</span>
+                    ) : null}
+                  </button>
+                  <button
+                    type="button"
+                    className="lib-head-btn"
+                    onClick={() => setTrashOpen(true)}
+                    title={t('library.trashDialogTitle', '回收站')}
+                  >
+                    <span>{t('library.trash', '回收站')}</span>
+                  </button>
+                </>
+              ) : null}
             </div>
             <span className="lib-head-sep" aria-hidden="true" />
             <div className="lib-head-group">
@@ -262,7 +315,7 @@ export function LibraryPage({
         showCharRail={ctl.showCharRail}
         onToggleCharRail={() => ctl.setShowCharRail((v) => !v)}
         charFilter={ctl.charFilter}
-        onSelectChar={ctl.setCharFilter}
+        onSelectChar={ctl.selectChar}
         totalCount={ctl.entries.length}
         charStats={ctl.charStats}
         catalogChars={ctl.catalogChars}
@@ -278,6 +331,16 @@ export function LibraryPage({
         onChangeSortMode={ctl.setSortMode}
         viewMode={ctl.viewMode}
         onChangeViewMode={ctl.switchViewMode}
+        selectMode={ctl.selectMode}
+        onToggleSelectMode={() => {
+          if (ctl.selectMode) {
+            ctl.clearChecked();
+          }
+          ctl.setSelectMode(!ctl.selectMode);
+        }}
+        selectedCount={selectedCount}
+        onGenerateSelectedCovers={ctl.startCoverForSelected}
+        onClearSelected={ctl.clearChecked}
       />
 
       {ecosystem === 'eff' && ctl.importOpen ? (
@@ -319,9 +382,14 @@ export function LibraryPage({
             charStats={ctl.charStats}
             catalogChars={ctl.catalogChars}
             charFilter={ctl.charFilter}
-            onSelectChar={ctl.setCharFilter}
+            onSelectChar={ctl.selectChar}
             charSearch={ctl.charSearch}
             onChangeCharSearch={ctl.setCharSearch}
+            groups={ctl.groupStats}
+            groupFilter={ctl.groupFilter}
+            onSelectGroup={ctl.selectGroup}
+            onManageGroups={() => setGroupsDialog({ open: true, target: null })}
+            showGroups={ecosystem === 'eff'}
           />
         ) : null}
 
@@ -385,8 +453,11 @@ export function LibraryPage({
                           charLabel={ctl.displayCharOf(item)}
                           coverHeight={coverHeight}
                           selected={ctl.selectedId === item.id}
+                          checked={Boolean(ctl.checkedIds[item.id])}
+                          selectMode={ctl.selectMode}
                           pending={Boolean(ctl.pendingIds[item.id])}
                           onSelect={() => ctl.setSelectedId(item.id)}
+                          onToggleChecked={() => ctl.toggleChecked(item.id)}
                           onToggle={() => void ctl.handleToggleItem(item)}
                           onArchive={
                             ecosystem === 'eff'
@@ -409,6 +480,24 @@ export function LibraryPage({
                           onOptimizeLod={
                             ecosystem === 'eff'
                               ? () => ctl.openInViewer(item, 'lod')
+                              : undefined
+                          }
+                          onGenerateCover={
+                            ecosystem !== 'bem'
+                              ? () => ctl.startCoverForItem(item)
+                              : undefined
+                          }
+                          onRename={
+                            ecosystem === 'eff' ? () => setRenameTarget(item) : undefined
+                          }
+                          onAssignGroup={
+                            ecosystem === 'eff'
+                              ? () => setGroupsDialog({ open: true, target: item })
+                              : undefined
+                          }
+                          onIgnore={
+                            ecosystem === 'eff'
+                              ? () => void ctl.handleIgnoreItem(item)
                               : undefined
                           }
                           onSendToConvert={(targetEco) => ctl.sendToConvert(item, targetEco)}
@@ -453,6 +542,9 @@ export function LibraryPage({
                         rowIndex={vRow.index}
                         startOffset={vRow.start}
                         pending={Boolean(ctl.pendingIds[item.id])}
+                        checked={Boolean(ctl.checkedIds[item.id])}
+                        selectMode={ctl.selectMode}
+                        onToggleChecked={() => ctl.toggleChecked(item.id)}
                         onToggle={() => void ctl.handleToggleItem(item)}
                         onPreview3d={() => ctl.openInViewer(item)}
                         onOptimizeLod={
@@ -467,6 +559,20 @@ export function LibraryPage({
                           ecosystem === 'bem'
                             ? () => ctl.setBemPresetTarget(item)
                             : undefined
+                        }
+                        onGenerateCover={
+                          ecosystem !== 'bem' ? () => ctl.startCoverForItem(item) : undefined
+                        }
+                        onRename={
+                          ecosystem === 'eff' ? () => setRenameTarget(item) : undefined
+                        }
+                        onAssignGroup={
+                          ecosystem === 'eff'
+                            ? () => setGroupsDialog({ open: true, target: item })
+                            : undefined
+                        }
+                        onIgnore={
+                          ecosystem === 'eff' ? () => void ctl.handleIgnoreItem(item) : undefined
                         }
                         onSendToConvert={(targetEco) => ctl.sendToConvert(item, targetEco)}
                         onOpenDir={() => void openLocalPath(item.path)}
@@ -488,7 +594,45 @@ export function LibraryPage({
         ecosystem={ecosystem}
         target={ctl.deleteTarget}
         onCancel={() => ctl.setDeleteTarget(null)}
-        onConfirm={() => void ctl.handleConfirmDelete()}
+        onConfirm={(permanent) => void ctl.handleConfirmDelete(permanent)}
+      />
+
+      <LibraryTrashDialog
+        open={trashOpen}
+        items={ctl.trashItems}
+        busy={ctl.trashBusy}
+        onClose={() => setTrashOpen(false)}
+        onRefresh={() => void ctl.refreshTrash()}
+        onRestore={(id) => void ctl.handleRestoreTrash(id)}
+        onPurge={(id) => void ctl.handlePurgeTrash(id)}
+      />
+
+      <LibraryIgnoreDialog
+        open={ignoreOpen}
+        patterns={ctl.ignoredFolders}
+        onClose={() => setIgnoreOpen(false)}
+        onAdd={ctl.handleAddIgnorePattern}
+        onRemove={ctl.handleRemoveIgnorePattern}
+      />
+
+      <LibraryRenameDialog
+        target={renameTarget}
+        busy={ctl.renameBusy}
+        onClose={() => setRenameTarget(null)}
+        onRename={async (newName) => {
+          if (renameTarget) {
+            await ctl.handleRenameItem(renameTarget, newName);
+          }
+        }}
+      />
+
+      <LibraryGroupsDialog
+        open={groupsDialog.open}
+        groups={ctl.groups}
+        target={groupsDialog.target}
+        targetKey={groupsDialog.target ? modLogicalKey(groupsDialog.target) : undefined}
+        onClose={() => setGroupsDialog({ open: false, target: null })}
+        onSave={ctl.handleSaveGroups}
       />
 
       <LibraryLightboxDialog

@@ -20,6 +20,14 @@ type FormTone = 'ult' | 'boss' | 'alt';
 
 export type CharStatTuple = [string, { count: number; hasActive: boolean; charId?: string }];
 
+export interface GroupStatModel {
+  id: string;
+  name: string;
+  color?: string;
+  count: number;
+  hasActive: boolean;
+}
+
 interface OperatorTileModel {
   label: string;
   shortName: string;
@@ -267,6 +275,11 @@ export function LibraryToolbar({
   onChangeSortMode,
   viewMode,
   onChangeViewMode,
+  selectMode,
+  onToggleSelectMode,
+  selectedCount,
+  onGenerateSelectedCovers,
+  onClearSelected,
 }: {
   showCharRail: boolean;
   onToggleCharRail: () => void;
@@ -287,6 +300,11 @@ export function LibraryToolbar({
   onChangeSortMode: (next: SortMode) => void;
   viewMode: 'grid' | 'list';
   onChangeViewMode: (next: 'grid' | 'list') => void;
+  selectMode?: boolean;
+  onToggleSelectMode?: () => void;
+  selectedCount?: number;
+  onGenerateSelectedCovers?: () => void;
+  onClearSelected?: () => void;
 }) {
   const { t, i18n } = useTranslation();
   const isEn = i18n.language.toLowerCase().startsWith('en');
@@ -454,6 +472,37 @@ export function LibraryToolbar({
         </button>
       </div>
 
+      {onToggleSelectMode ? (
+        <>
+          <button
+            type="button"
+            className={`lib-head-btn ${selectMode ? 'is-primary' : ''}`}
+            onClick={onToggleSelectMode}
+            title={t('library.multiSelectHint', '进入多选模式，点击卡片勾选')}
+          >
+            {t('library.multiSelect', '多选')}
+          </button>
+          {selectMode && (selectedCount ?? 0) > 0 ? (
+            <>
+              {onGenerateSelectedCovers ? (
+                <button
+                  type="button"
+                  className="lib-head-btn is-primary"
+                  onClick={onGenerateSelectedCovers}
+                >
+                  {t('library.coverSelected', '生成所选封面')} ({selectedCount})
+                </button>
+              ) : null}
+              {onClearSelected ? (
+                <button type="button" className="lib-head-btn" onClick={onClearSelected}>
+                  {t('library.clearSelection', '清除选择')}
+                </button>
+              ) : null}
+            </>
+          ) : null}
+        </>
+      ) : null}
+
       {/* 6-Column Full-Roster Avatar Popover when rail is collapsed */}
       {!showCharRail && popOpen ? (
         <>
@@ -558,6 +607,11 @@ export function LibraryCharRail({
   onSelectChar,
   charSearch,
   onChangeCharSearch,
+  groups,
+  groupFilter,
+  onSelectGroup,
+  onManageGroups,
+  showGroups = false,
 }: {
   totalCount: number;
   charStats: CharStatTuple[];
@@ -566,6 +620,11 @@ export function LibraryCharRail({
   onSelectChar: (charName: string) => void;
   charSearch: string;
   onChangeCharSearch: (next: string) => void;
+  groups?: GroupStatModel[];
+  groupFilter?: string;
+  onSelectGroup?: (groupId: string) => void;
+  onManageGroups?: () => void;
+  showGroups?: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const isEn = i18n.language.toLowerCase().startsWith('en');
@@ -671,6 +730,58 @@ export function LibraryCharRail({
           </button>
         ))}
       </div>
+
+      {showGroups ? (
+        <div className="lib-group-rail">
+          <div className="lib-group-rail-head">
+            <span>{t('library.customGroups', '自定义分组')}</span>
+            {onManageGroups ? (
+              <button
+                type="button"
+                className="lib-group-manage"
+                title={t('library.manageGroups', '管理分组')}
+                aria-label={t('library.manageGroups', '管理分组')}
+                onClick={onManageGroups}
+              >
+                ＋
+              </button>
+            ) : null}
+          </div>
+          {(groups ?? []).length === 0 ? (
+            <button type="button" className="lib-char-item" onClick={onManageGroups}>
+              <span className="lib-char-item-main">
+                <span className="lib-char-item-name" style={{ color: 'var(--studio-text-muted)' }}>
+                  {t('library.groupsEmpty', '还没有自定义分组')}
+                </span>
+              </span>
+            </button>
+          ) : (
+            (groups ?? []).map((group) => (
+              <button
+                key={group.id}
+                type="button"
+                className="lib-char-item"
+                title={group.name}
+                aria-pressed={groupFilter === group.id}
+                onClick={() => onSelectGroup?.(group.id)}
+              >
+                <span className="lib-char-item-main">
+                  <span
+                    className="lib-group-dot"
+                    style={{ background: group.color || 'var(--studio-accent)' }}
+                    aria-hidden="true"
+                  />
+                  <span className="lib-char-item-name">{group.name}</span>
+                </span>
+                <span className="lib-char-item-right">
+                  {group.hasActive ? <span className="lib-char-dot" aria-hidden="true" /> : null}
+                  <span className="lib-char-count">{group.count}</span>
+                </span>
+              </button>
+            ))
+          )}
+        </div>
+      ) : null}
 
       {mode === 'avatar' ? (
         <div className="studio-op-grid" style={{ flex: 1, minHeight: 0 }}>
