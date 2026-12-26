@@ -385,3 +385,51 @@
   5. `git push <token-url> main` 与 tag；
   6. `POST /repos/lantinxin/Endfield-Studio/actions/workflows/release.yml/dispatches`，body `{ref:"main", inputs:{tag_name:"vX.Y.Z"}}`；
   7. 等待 run 成功，在 Releases 页面确认 3 个资产。
+
+---
+
+## 13. 上游 PR 记录（2026-12-27）
+
+- **PR**：https://github.com/Arborsm/Endfield-Studio/pull/15
+- **标题**：`feat(eff): EFF 模组库管理增强与 eff_mod_switcher 扫描排除名单`
+- **状态**：open
+- **分支**：`lantinxin:pr/mod-library-management` → `Arborsm/Endfield-Studio:main`
+- **基线**：上游 `main` `83a5cf0`（v1.6.2）
+- **PR 提交**：`f0e7d22`（单提交）
+- **文件规模**：33 files changed，+3462 / -81
+
+### 13.1 PR 内容（仅通用改动）
+
+- EFF 忽略名单（`library-prefs.json`，不内置第三方目录名）
+- `data/trash` 回收站式删除
+- 模组文件夹重命名及引用同步
+- 单条/多选生成封面
+- 自定义分组 + 角色分组管理（成员移入移出、删除分组、自定义分组覆盖自动角色分组）
+- 列表虚拟化重叠修复
+- `eff_mod_switcher` 1.6 的 `exclude=` 扫描排除名单移植
+- 相关 i18n、README、RPC 契约测试、单元测试
+
+### 13.2 PR 中已排除 / 清理的内容
+
+- 不包含本机交接报告 `docs/mod-library-optimization-report.md`（PR 文件列表中 0 个）。
+- 不包含 v1.6.3–v1.6.7 的版本 bump / release 提交；`studio/version.py`、桌面/安装器版本文件保持上游 `1.6.2`。
+- `CHANGELOG.md` 仅添加 `[Unreleased]` 条目（PR 描述与文件均未提版本 bump / release）。
+- 测试 fixture 与 `plugins/eff-mod-switcher/README.md` 中的 `EndfieldKatsu*` 示例已替换为通用 `ExternalTool*` 名称。
+- 审视时修复了重命名同步的一个大小写 bug：Windows 风格逻辑 key（`eff:f:/...`）在重命名后保持小写，POSIX 风格 key 保留新文件夹名大小写；`tests/test_mod_library.py` 已补对应断言。该修复在 PR 分支与当前 workspace 中，未包含在 fork `v1.6.7` release tag 中。
+
+### 13.3 PR 分支验证
+
+- `python -m unittest discover -s tests -p "test_mod_library.py"`：9/9
+- `python -m unittest tests.test_rpc_contract.MethodSurfaceTest.test_registry_matches_contract`：通过
+- `python scripts/sync_version.py --check`：通过
+- `python scripts/check_i18n.py`：通过
+- `py -3.13 -m compileall -q studio scripts tests tools`：通过
+- `pnpm --dir apps/studio-desktop run typecheck`：通过
+- `pnpm --dir apps/studio-desktop exec vitest run src/pages/library`：5/5
+- `pnpm --dir apps/studio-desktop run build`：通过
+- `plugins/eff-mod-switcher`（MinGW 构建）`test_core.exe`：111 passed, 0 failed；`test_manifest.exe`：通过
+
+### 13.4 PR CI 状态
+
+- 2026-12-27 检查时：CI Check run `51980756314` 状态为 `completed / action_required`（首次贡献需要上游维护者批准后才会实际运行）。
+- 链接：https://github.com/Arborsm/Endfield-Studio/actions/runs/51980756314
