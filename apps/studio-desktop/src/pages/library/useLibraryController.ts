@@ -200,14 +200,38 @@ export function useLibraryController(ecosystem: EcosystemId) {
     }
   };
   const entries = useMemo(() => withModInfo(scan?.entries ?? [], infos), [scan, infos]);
+  // Custom groups take precedence over the automatic character grouping: a mod
+  // assigned to a custom group is shown only under that group (its row label
+  // shows the group name) and disappears from its old character / 未分组 tile.
+  // Deleting the group removes the membership and restores the original tile.
+  const groupNameByKey = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const group of groups) {
+      for (const key of group.members) {
+        if (!map.has(key)) {
+          map.set(key, group.name);
+        }
+      }
+    }
+    return map;
+  }, [groups]);
   const displayCharOf = useCallback(
-    (item: LibraryItem) => item.charDisplay || t('library.otherChar', '未归类'),
-    [t],
+    (item: LibraryItem) => {
+      const groupName = groupNameByKey.get(modLogicalKey(item));
+      if (groupName) {
+        return groupName;
+      }
+      return item.charDisplay || t('library.otherChar', '未归类');
+    },
+    [groupNameByKey, t],
   );
 
   const charStats = useMemo(() => {
     const map = new Map<string, { count: number; hasActive: boolean; charId: string }>();
     for (const e of entries) {
+      if (groupNameByKey.has(modLogicalKey(e))) {
+        continue;
+      }
       const label = displayCharOf(e);
       const cur = map.get(label) ?? { count: 0, hasActive: false, charId: e.charId || '' };
       cur.count += 1;
@@ -220,7 +244,7 @@ export function useLibraryController(ecosystem: EcosystemId) {
       map.set(label, cur);
     }
     return [...map.entries()].sort((a, b) => a[0].localeCompare(b[0], i18n.language));
-  }, [entries, displayCharOf, i18n.language]);
+  }, [entries, displayCharOf, groupNameByKey, i18n.language]);
 
   const groupStats = useMemo(
     () =>
@@ -241,7 +265,9 @@ export function useLibraryController(ecosystem: EcosystemId) {
   const scopedByCharAndQuery = useMemo(() => {
     let list = entries;
     if (charFilter) {
-      list = list.filter((e) => displayCharOf(e) === charFilter);
+      list = list.filter(
+        (e) => !groupNameByKey.has(modLogicalKey(e)) && displayCharOf(e) === charFilter,
+      );
     }
     if (groupFilter) {
       const group = groups.find((g) => g.id === groupFilter);
@@ -258,7 +284,7 @@ export function useLibraryController(ecosystem: EcosystemId) {
       );
     }
     return list;
-  }, [entries, charFilter, groupFilter, groups, query, displayCharOf]);
+  }, [entries, charFilter, groupFilter, groups, query, displayCharOf, groupNameByKey]);
 
   const statusCounts = useMemo(() => {
     let active = 0;
