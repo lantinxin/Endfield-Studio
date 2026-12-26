@@ -11,6 +11,7 @@ import { call, onNotification } from '../../rpc/client';
 import type {
   EcosystemLibraryScanResult,
   EffLibraryScanResult,
+  LibraryCharAssignments,
   LibraryGroup,
   LibraryTrashItem,
 } from '../../rpc/schema';
@@ -77,6 +78,8 @@ export function useLibraryController(ecosystem: EcosystemId) {
   const [busy, setBusy] = useState(false);
   const [exclusivePerChar, setExclusivePerChar] = useExclusivePerCharacter();
   const [groups, setGroups] = useState<LibraryGroup[]>([]);
+  const [charOverrides, setCharOverrides] = useState<Record<string, string>>({});
+  const [ungroupedKeys, setUngroupedKeys] = useState<string[]>([]);
   const [groupFilter, setGroupFilter] = useState('');
   const [selectMode, setSelectMode] = useState(false);
   const [checkedIds, setCheckedIds] = useState<Record<string, boolean>>({});
@@ -135,7 +138,11 @@ export function useLibraryController(ecosystem: EcosystemId) {
     let active = true;
     call('library.groups.list', {})
       .then((res) => {
-        if (active) setGroups(res.groups ?? []);
+        if (!active) return;
+        setGroups(res.groups ?? []);
+        const assignments = res.char_assignments;
+        setCharOverrides(assignments?.overrides ?? {});
+        setUngroupedKeys(assignments?.ungrouped ?? []);
       })
       .catch(() => undefined);
     return () => {
@@ -215,28 +222,55 @@ export function useLibraryController(ecosystem: EcosystemId) {
     }
     return map;
   }, [groups]);
+  const ungroupedSet = useMemo(() => new Set(ungroupedKeys), [ungroupedKeys]);
+  const charDisplayById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const e of entries) {
+      if (e.charId && e.charDisplay) {
+        map.set(e.charId, e.charDisplay);
+      }
+    }
+    return map;
+  }, [entries]);
+  const otherDisplay = useMemo(
+    () =>
+      entries.find((e) => e.charId === 'other')?.charDisplay ||
+      t('library.ungroupedGroup', '其他 / 未分组'),
+    [entries, t],
+  );
   const displayCharOf = useCallback(
     (item: LibraryItem) => {
-      const groupName = groupNameByKey.get(modLogicalKey(item));
+      const key = modLogicalKey(item);
+      const groupName = groupNameByKey.get(key);
       if (groupName) {
         return groupName;
       }
+      const override = charOverrides[key];
+      if (override) {
+        return charDisplayById.get(override) || override;
+      }
+      if (ungroupedSet.has(key)) {
+        return otherDisplay;
+      }
       return item.charDisplay || t('library.otherChar', '未归类');
     },
-    [groupNameByKey, t],
+    [groupNameByKey, charOverrides, charDisplayById, ungroupedSet, otherDisplay, t],
   );
 
   const charStats = useMemo(() => {
     const map = new Map<string, { count: number; hasActive: boolean; charId: string }>();
     for (const e of entries) {
-      if (groupNameByKey.has(modLogicalKey(e))) {
+      const key = modLogicalKey(e);
+      if (groupNameByKey.has(key)) {
         continue;
       }
       const label = displayCharOf(e);
-      const cur = map.get(label) ?? { count: 0, hasActive: false, charId: e.charId || '' };
+      const effectiveCharId =
+        charOverrides[key] || (ungroupedSet.has(key) ? 'other' : e.charId || '');
+      const cur = map.get(label) ?? { count: 0, hasActive: false, charId: effectiveCharId };
       cur.count += 1;
-      if (!cur.charId && e.charId) {
-        cur.charId = e.charId;
+      if (!cur.charId && effectiveCharId) {
+        cur.charId = effectiveCharId;
       }
       if (e.enabled) {
         cur.hasActive = true;
@@ -244,7 +278,14 @@ export function useLibraryController(ecosystem: EcosystemId) {
       map.set(label, cur);
     }
     return [...map.entries()].sort((a, b) => a[0].localeCompare(b[0], i18n.language));
-  }, [entries, displayCharOf, groupNameByKey, i18n.language]);
+  }, [
+    entries,
+    displayCharOf,
+    groupNameByKey,
+    charOverrides,
+    ungroupedSet,
+    i18n.language,
+  ]);
 
   const groupStats = useMemo(
     () =>
@@ -266,7 +307,8 @@ export function useLibraryController(ecosystem: EcosystemId) {
     let list = entries;
     if (charFilter) {
       list = list.filter(
-        (e) => !groupNameByKey.has(modLogicalKey(e)) && displayCharOf(e) === charFilter,
+        (e) =>
+          !groupNameByKey.has(modLogicalKey(e)) && displayCharOf(e) === charFilter,
       );
     }
     if (groupFilter) {
@@ -285,7 +327,6 @@ export function useLibraryController(ecosystem: EcosystemId) {
     }
     return list;
   }, [entries, charFilter, groupFilter, groups, query, displayCharOf, groupNameByKey]);
-
   const statusCounts = useMemo(() => {
     let active = 0;
     for (const e of scopedByCharAndQuery) {
@@ -705,12 +746,25 @@ export function useLibraryController(ecosystem: EcosystemId) {
     }
   };
 
-  const handleSaveGroups = async (next: LibraryGroup[]) => {
+  const handleSaveGroups = async (
+    next: LibraryGroup[],
+    charAssignments?: LibraryCharAssignments,
+  ) => {
     setError('');
+    const assignments = charAssignments ?? {
+      overrides: charOverrides,
+      ungrouped: ungroupedKeys,
+    };
     try {
-      const res = await call('library.groups.save', { groups: next });
+      const res = await call('library.groups.save', {
+        groups: next,
+        char_assignments: assignments,
+      });
       const saved = res.groups ?? next;
       setGroups(saved);
+      const savedChar = res.char_assignments ?? assignments;
+      setCharOverrides(savedChar.overrides ?? {});
+      setUngroupedKeys(savedChar.ungrouped ?? []);
       if (groupFilter && !saved.some((g) => g.id === groupFilter)) {
         setGroupFilter('');
       }
@@ -855,6 +909,8 @@ export function useLibraryController(ecosystem: EcosystemId) {
     groups,
     groupStats,
     handleSaveGroups,
+    charOverrides,
+    ungroupedKeys,
     charSearch,
     setCharSearch,
     statusFilter,

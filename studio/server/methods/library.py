@@ -25,9 +25,11 @@ from studio.core.mod_library.importer import import_eff_source
 from studio.core.mod_library.prefs import (
     add_ignored_folder,
     is_folder_ignored,
+    list_char_assignments,
     list_ignored_folders,
     list_library_groups,
     remove_ignored_folder,
+    save_char_assignments,
     save_library_groups,
 )
 from studio.core.mod_library.rename import rename_eff_mod
@@ -318,14 +320,22 @@ def register(registry: dict) -> None:
 
     def library_groups_list(ctx: ServerContext, params):
         plugin = _plugin_dir(ctx, params if isinstance(params, dict) else None)
-        return {'groups': list_library_groups(ctx.data_root, plugin)}
+        return {
+            'groups': list_library_groups(ctx.data_root, plugin),
+            'char_assignments': list_char_assignments(ctx.data_root, plugin),
+        }
 
     def library_groups_save(ctx: ServerContext, params):
         if not isinstance(params, dict) or not isinstance(params.get('groups'), list):
             raise invalid_params('library.groups.save requires a "groups" array')
         plugin = _plugin_dir(ctx, params)
         groups = save_library_groups(ctx.data_root, plugin, params['groups'])
-        return {'groups': groups}
+        assignments = list_char_assignments(ctx.data_root, plugin)
+        if isinstance(params.get('char_assignments'), dict):
+            assignments = save_char_assignments(
+                ctx.data_root, plugin, params['char_assignments']
+            )
+        return {'groups': groups, 'char_assignments': assignments}
 
     def library_import(ctx: ServerContext, params):
         if not isinstance(params, dict) or not params.get('sourcePath'):

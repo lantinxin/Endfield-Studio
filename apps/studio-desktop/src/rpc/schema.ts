@@ -206,6 +206,11 @@ export interface LibraryGroup {
   members: string[];
 }
 
+export interface LibraryCharAssignments {
+  overrides: Record<string, string>;
+  ungrouped: string[];
+}
+
 export interface LibraryTrashItem {
   id: string;
   ecosystem: string;
@@ -1171,10 +1176,13 @@ export interface RpcMethodMap {
     { folder?: string; pattern?: string },
     { ignored_folders: string[]; scan?: EffLibraryScanResult }
   >;
-  'library.groups.list': RpcEndpoint<void | Record<string, never>, { groups: LibraryGroup[] }>;
+  'library.groups.list': RpcEndpoint<
+    void | Record<string, never>,
+    { groups: LibraryGroup[]; char_assignments?: LibraryCharAssignments }
+  >;
   'library.groups.save': RpcEndpoint<
-    { groups: LibraryGroup[] },
-    { groups: LibraryGroup[] }
+    { groups: LibraryGroup[]; char_assignments?: LibraryCharAssignments },
+    { groups: LibraryGroup[]; char_assignments?: LibraryCharAssignments }
   >;
   'library.import': RpcEndpoint<
     { sourcePath: string; overwrite?: boolean },

@@ -28,9 +28,11 @@ from studio.core.mod_library.importer import (
 from studio.core.mod_library.prefs import (
     add_ignored_folder,
     is_folder_ignored,
+    list_char_assignments,
     list_ignored_folders,
     list_library_groups,
     remove_ignored_folder,
+    save_char_assignments,
     save_library_groups,
     set_ignored_folders,
 )

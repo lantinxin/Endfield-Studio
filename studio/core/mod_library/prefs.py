@@ -214,6 +214,51 @@ def save_library_groups(
     return cleaned
 
 
+def _clean_char_assignments(raw: Any) -> dict[str, Any]:
+    overrides: dict[str, str] = {}
+    ungrouped: list[str] = []
+    if isinstance(raw, dict):
+        ov = raw.get('overrides')
+        if isinstance(ov, dict):
+            for k, v in ov.items():
+                key = str(k or '').strip()
+                char_id = str(v or '').strip()
+                if key and char_id and char_id != 'other':
+                    overrides[key] = char_id
+        ug = raw.get('ungrouped')
+        if isinstance(ug, list):
+            seen: set[str] = set()
+            for item in ug:
+                key = str(item or '').strip()
+                if key and key not in seen and key not in overrides:
+                    seen.add(key)
+                    ungrouped.append(key)
+    return {'overrides': overrides, 'ungrouped': ungrouped}
+
+
+def list_char_assignments(data_root: Path | None, plugin_dir: Path) -> dict[str, Any]:
+    """Return manual character-group overrides and explicit ungrouped mod keys."""
+    if data_root is None:
+        return {'overrides': {}, 'ungrouped': []}
+    doc = _load_store(data_root)
+    bucket = _plugin_bucket(doc, plugin_dir)
+    return _clean_char_assignments((bucket or {}).get('charAssignments'))
+
+
+def save_char_assignments(
+    data_root: Path,
+    plugin_dir: Path,
+    assignments: dict[str, Any] | None,
+) -> dict[str, Any]:
+    cleaned = _clean_char_assignments(assignments)
+    doc = _load_store(data_root)
+    bucket = _plugin_bucket(doc, plugin_dir, create=True)
+    assert bucket is not None
+    bucket['charAssignments'] = cleaned
+    _save_store(data_root, doc)
+    return cleaned
+
+
 # ---------------------------------------------------------------------------
 # Rename reference synchronization
 # ---------------------------------------------------------------------------
@@ -256,6 +301,20 @@ def rename_folder_references(
             group['members'] = members
         if groups != (bucket.get('groups') or []):
             bucket['groups'] = groups
+            changed = True
+        previous_assign = _clean_char_assignments(bucket.get('charAssignments'))
+        updated_assign = {
+            'overrides': {
+                _replace_folder_suffix(key, old_name, new_name): value
+                for key, value in previous_assign['overrides'].items()
+            },
+            'ungrouped': [
+                _replace_folder_suffix(key, old_name, new_name)
+                for key in previous_assign['ungrouped']
+            ],
+        }
+        if updated_assign != previous_assign:
+            bucket['charAssignments'] = updated_assign
             changed = True
     if changed:
         _save_store(data_root, doc)

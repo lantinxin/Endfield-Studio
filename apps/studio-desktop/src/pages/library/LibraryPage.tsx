@@ -654,6 +654,10 @@ export function LibraryPage({
         open={groupsDialog.open}
         groups={ctl.groups}
         mods={ctl.entries}
+        charAssignments={{
+          overrides: ctl.charOverrides,
+          ungrouped: ctl.ungroupedKeys,
+        }}
         target={groupsDialog.target}
         targetKey={groupsDialog.target ? modLogicalKey(groupsDialog.target) : undefined}
         onClose={() => setGroupsDialog({ open: false, target: null })}

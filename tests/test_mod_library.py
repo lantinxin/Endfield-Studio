@@ -378,3 +378,36 @@ class LibraryRenameAndGroupsTests(unittest.TestCase):
             self.assertTrue(saved[2]['id'])
             loaded = mlm.list_library_groups(data_root, pdir)
             self.assertEqual(loaded, saved)
+
+    def test_char_assignments_persist_sanitize_and_follow_rename(self):
+        root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            data_root = td_path / 'data'
+            pdir = td_path / 'plugin'
+            mod = pdir / 'mods' / 'OldName'
+            mod.mkdir(parents=True)
+            (mod / 'mod.ini').write_text('[Mod]\nid=c\n', encoding='utf-8')
+
+            saved = mlm.save_char_assignments(
+                data_root,
+                pdir,
+                {
+                    'overrides': {
+                        'eff:/x/OldName': 'zhuangfangyi',
+                        'eff:/bad': 'other',
+                    },
+                    'ungrouped': ['eff:/y/OldName', 'eff:/y/OldName', 'eff:/x/OldName'],
+                },
+            )
+            self.assertEqual(saved['overrides'], {'eff:/x/OldName': 'zhuangfangyi'})
+            self.assertEqual(saved['ungrouped'], ['eff:/y/OldName'])
+            self.assertEqual(
+                mlm.list_char_assignments(data_root, pdir),
+                {'overrides': {'eff:/x/OldName': 'zhuangfangyi'}, 'ungrouped': ['eff:/y/OldName']},
+            )
+
+            mlm.rename_eff_mod(root, pdir, 'OldName', 'NewName', True, data_root=data_root)
+            updated = mlm.list_char_assignments(data_root, pdir)
+            self.assertEqual(updated['overrides'], {'eff:/x/NewName': 'zhuangfangyi'})
+            self.assertEqual(updated['ungrouped'], ['eff:/y/NewName'])
