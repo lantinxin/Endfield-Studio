@@ -4,6 +4,16 @@
 
 ## [Unreleased]
 
+## [1.6.3] - 2026-12-26
+
+### 新增与优化
+- **EFF 模组库管理增强**：
+  - 新增 EFF 忽略名单（不再管理）：`library.ignore` / `library.unignore`，`library-prefs.json` 按插件路径记录，扫描与所有变更接口跳过命中目录（支持 `*` / `?` 通配，无内建第三方目录名）；
+  - 新增回收站式删除：删除默认移入 `<data_root>/trash/library/eff/`，支持列表、恢复与彻底删除（`library.trash.list` / `library.restore` / `library.purge`），`library.delete` 可带 `permanent: true` 直接彻底删除；
+  - 新增模组文件夹重命名：`library.rename` 同步 `eff_mod_switcher_state.ini`、自定义分组与方案预设引用；
+  - 新增自定义分组与选择性封面生成（单条 / 多选「生成所选封面」）。
+- **eff_mod_switcher 扫描排除名单**：`eff_mod_switcher.ini` 支持多行 `exclude=`（逗号/分号/竖线分隔，支持 `*` / `?`，大小写不敏感）；命中的顶层文件夹不参与扫描、互斥、停用改名、搬移，也不会写入 `.eff_managed`。
+
 ## [1.6.2] - 2026-12-26
 
 ### 修复
