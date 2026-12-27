@@ -4,6 +4,15 @@
 
 ## [Unreleased]
 
+## [1.6.8] - 2026-12-27
+
+### 修复
+- **依赖更新失败与版本识别**：
+  - GitHub Release 资产下载优先使用 `api.github.com` 资产端点（支持 Range 续传），在 `github.com` 下载链接不可达时自动回退，修复 EFF Shared Native Tools 更新进度瞬间走完但版本不变的问题；
+  - BEM-Tools 版本改为从资产文件名解析（如 `BEM-Tools-1.7.5-win-x64.zip` → `1.7.5`），不再误用 BEM 框架 release tag；优先使用 GitHub 提供的资产 SHA256 摘要校验，修复 BEM-Tools 更新失败与版本显示错误。
+- **“打开所在目录”在含空格路径下失败**：修正 `explorer.exe /select,<path>` 的参数引用方式，使 `Arknights Endfield\plugin` 下的 EFF 运行时框架与 EFF Mod Switcher 等文件可以正确定位。
+- **Windows 模组逻辑 key 大小写**：仅大小写不同的文件夹重命名后保持 Windows 路径 key 的小写形式，避免自定义分组/角色分组归属在重命名后丢失。
+
 ## [1.6.7] - 2026-12-26
 
 ### 新增与优化
