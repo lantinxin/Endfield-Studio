@@ -18,6 +18,7 @@ from fnmatch import fnmatchcase
 import json
 import os
 from pathlib import Path
+import re
 import time
 from typing import Any
 import uuid
@@ -263,6 +264,16 @@ def save_char_assignments(
 # Rename reference synchronization
 # ---------------------------------------------------------------------------
 
+def _key_is_case_folded(value: str) -> bool:
+    """True when the logical key was normalized for a Windows-style path.
+
+    The desktop ``modLogicalKey`` lowercases drive-letter and UNC paths (but
+    not POSIX paths), so rename replacements must keep that lower-case form.
+    """
+    path = value.split(':', 1)[1] if ':' in value else value
+    return bool(re.match(r'^[a-z]:/', path, re.IGNORECASE)) or path.startswith('//')
+
+
 def _replace_folder_suffix(value: str, old_name: str, new_name: str) -> str:
     """Replace the trailing path segment when it equals ``old_name``."""
     if not value:
@@ -274,7 +285,8 @@ def _replace_folder_suffix(value: str, old_name: str, new_name: str) -> str:
     base = stripped[sep + 1:] if sep >= 0 else stripped
     if base.casefold() != old_name.casefold():
         return value
-    return stripped[: sep + 1] + new_name
+    replacement = new_name.lower() if _key_is_case_folded(value) else new_name
+    return stripped[: sep + 1] + replacement
 
 
 def rename_folder_references(

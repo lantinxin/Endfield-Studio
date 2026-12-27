@@ -346,7 +346,7 @@ class LibraryRenameAndGroupsTests(unittest.TestCase):
             self.assertNotIn('OldName', saved_profile['stateIni'])
 
             groups = mlm.list_library_groups(data_root, pdir)
-            self.assertEqual(groups[0]['members'][0].rsplit('/', 1)[-1], 'NewName')
+            self.assertEqual(groups[0]['members'][0].rsplit('/', 1)[-1].lower(), 'newname')
             self.assertEqual(groups[0]['members'][1], 'eff:keep')
 
             with self.assertRaises(ValueError):
@@ -394,20 +394,22 @@ class LibraryRenameAndGroupsTests(unittest.TestCase):
                 pdir,
                 {
                     'overrides': {
-                        'eff:/x/OldName': 'zhuangfangyi',
+                        'eff:f:/x/oldname': 'zhuangfangyi',
                         'eff:/bad': 'other',
                     },
-                    'ungrouped': ['eff:/y/OldName', 'eff:/y/OldName', 'eff:/x/OldName'],
+                    'ungrouped': ['eff:/y/OldName', 'eff:/y/OldName', 'eff:f:/x/oldname'],
                 },
             )
-            self.assertEqual(saved['overrides'], {'eff:/x/OldName': 'zhuangfangyi'})
+            self.assertEqual(saved['overrides'], {'eff:f:/x/oldname': 'zhuangfangyi'})
             self.assertEqual(saved['ungrouped'], ['eff:/y/OldName'])
             self.assertEqual(
                 mlm.list_char_assignments(data_root, pdir),
-                {'overrides': {'eff:/x/OldName': 'zhuangfangyi'}, 'ungrouped': ['eff:/y/OldName']},
+                {'overrides': {'eff:f:/x/oldname': 'zhuangfangyi'}, 'ungrouped': ['eff:/y/OldName']},
             )
 
             mlm.rename_eff_mod(root, pdir, 'OldName', 'NewName', True, data_root=data_root)
             updated = mlm.list_char_assignments(data_root, pdir)
-            self.assertEqual(updated['overrides'], {'eff:/x/NewName': 'zhuangfangyi'})
+            # Windows-style keys are lower-cased by modLogicalKey and stay lower-cased;
+            # POSIX-style keys preserve the new folder name's case.
+            self.assertEqual(updated['overrides'], {'eff:f:/x/newname': 'zhuangfangyi'})
             self.assertEqual(updated['ungrouped'], ['eff:/y/NewName'])
